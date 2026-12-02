@@ -1,0 +1,2207 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Virador de Soldadura · Arco Sumergido (PA / 1G) · WebXR</title>
+
+  <!-- Tailwind CSS para una interfaz limpia y responsive -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js r128 desde CDN estable -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #dce4ec;
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .glass-panel {
+      background: rgba(255, 255, 255, 0.86);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.75);
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+    }
+
+    .btn-tap {
+      transition: transform 0.12s ease, background-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .btn-tap:active {
+      transform: scale(0.96);
+    }
+  </style>
+</head>
+<body>
+  <!-- Contenedor del visor WebGL / WebXR -->
+  <div id="canvas-container"></div>
+
+  <!-- ===================================================================== -->
+  <!-- PANTALLA DE ENTRADA ULTRALIGERA ("MENOS ES MÁS")                      -->
+  <!-- ===================================================================== -->
+  <div id="splash-overlay" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-sm transition-opacity duration-300">
+    <div class="glass-panel max-w-md w-full rounded-3xl p-6 sm:p-8 text-center">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-100 text-[#0f4c81] text-xs font-bold tracking-wide uppercase mb-3">
+        Calderería Pesada · SAW · Posición PA / 1G
+      </div>
+
+      <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+        Virador de Soldadura
+      </h1>
+      <p class="mt-2 text-sm text-slate-600">
+        Pasea por la nave con el joystick izquierdo, gira con el derecho y señala los marcadores con el haz.
+      </p>
+
+      <div class="mt-6 flex flex-col gap-3">
+        <button id="splash-vr-btn" class="btn-tap w-full py-4 px-5 rounded-2xl bg-[#0f4c81] hover:bg-[#155e9c] text-white font-bold text-base shadow-lg flex items-center justify-center gap-2.5">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h14a2 2 0 012 2v6a2 2 0 01-2 2h-3.382a1 1 0 01-.894-.553l-1.448-2.894a1 1 0 00-1.788 0l-1.448 2.894a1 1 0 01-.894.553H5a2 2 0 01-2-2V9z"/>
+          </svg>
+          <span id="splash-vr-text">Entrar en VR (Meta Quest 3)</span>
+        </button>
+
+        <button id="splash-3d-btn" class="btn-tap w-full py-3.5 px-5 rounded-2xl bg-white hover:bg-slate-50 text-slate-800 font-semibold text-sm border border-slate-200 shadow-sm">
+          Ver en 3D (Pantalla)
+        </button>
+      </div>
+
+      <p id="splash-status" class="mt-3 text-xs text-slate-500 min-h-[1rem]"></p>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- INTERFAZ HUD LIMPIA PARA PANTALLA (OCULTA EN VR)                      -->
+  <!-- ===================================================================== -->
+  <div id="hud-root" class="hidden">
+    <!-- Barra superior -->
+    <header class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+      <div class="pointer-events-auto glass-panel px-3.5 py-2 rounded-2xl flex items-center gap-2.5">
+        <span id="hud-led" class="w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.7)]"></span>
+        <span class="text-xs sm:text-sm font-bold text-slate-800">Virador SAW · PA / 1G</span>
+      </div>
+
+      <div class="pointer-events-auto flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <button id="hud-guide-btn" class="btn-tap glass-panel px-3 py-2 rounded-2xl text-xs sm:text-sm font-semibold text-slate-700 hover:bg-white">
+          Guía: Libre
+        </button>
+        <button id="hud-focus-btn" class="btn-tap glass-panel px-3 py-2 rounded-2xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-white">
+          Enfoque: No
+        </button>
+        <button id="hud-sound-btn" class="btn-tap glass-panel px-3 py-2 rounded-2xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-white">
+          Sonido: No
+        </button>
+        <button id="hud-reset-btn" class="btn-tap glass-panel px-3 py-2 rounded-2xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-white" title="Reiniciar postura">
+          ⟲ Centrar
+        </button>
+        <button id="hud-vr-btn" class="hidden btn-tap px-3.5 py-2 rounded-2xl text-xs sm:text-sm font-bold bg-[#0f4c81] hover:bg-[#155e9c] text-white shadow-md">
+          Entrar en VR
+        </button>
+      </div>
+    </header>
+
+    <!-- Aviso discreto de interacción con marcadores -->
+    <div id="hud-hint" class="fixed top-16 left-1/2 -translate-x-1/2 z-10 pointer-events-none px-3 mt-1 sm:mt-0">
+      <div class="bg-slate-900/75 text-white backdrop-blur-sm px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-medium shadow-sm whitespace-nowrap">
+        Señala los marcadores <span class="text-amber-300 font-bold">(1A, 1B, 2, 3, +)</span> · Arrastra para rotar · <span class="text-sky-300 font-semibold">WASD</span> para caminar
+      </div>
+    </div>
+
+    <!-- Controles esenciales inferiores (Solo 3 acciones clave) -->
+    <footer class="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 pointer-events-auto px-3 max-w-full">
+      <div class="glass-panel p-2 rounded-3xl flex items-center gap-2">
+        <button id="btn-play" class="btn-tap px-4 sm:px-5 py-3 rounded-2xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm min-w-[116px] sm:min-w-[132px] flex items-center justify-center gap-2">
+          <span id="play-icon">❚❚</span>
+          <span id="play-label">En marcha</span>
+        </button>
+
+        <button id="btn-dir" class="btn-tap px-4 py-3 rounded-2xl text-xs sm:text-sm font-bold bg-slate-800 hover:bg-slate-700 text-white shadow-sm flex items-center justify-center gap-1.5">
+          <span id="dir-icon">↻</span>
+          <span id="dir-label">Horario</span>
+        </button>
+
+        <button id="btn-speed" class="btn-tap px-4 py-3 rounded-2xl text-xs sm:text-sm font-bold bg-sky-700 hover:bg-sky-600 text-white shadow-sm flex items-center justify-center">
+          <span id="speed-label">Vel: Normal</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Mensaje flotante no bloqueante (reemplaza alert) -->
+  <div id="toast-box" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-40 pointer-events-none opacity-0 transition-opacity duration-300">
+    <div id="toast-text" class="bg-slate-900/90 text-white text-xs sm:text-sm font-medium px-4 py-2 rounded-2xl shadow-lg"></div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =======================================================================
+      // 0. UTILIDADES SEGURAS DE INTERFAZ Y CANVAS
+      // =======================================================================
+      let toastTimeout = null;
+      function showToast(msg) {
+        const box = document.getElementById('toast-box');
+        const txt = document.getElementById('toast-text');
+        if (!box || !txt) return;
+        txt.textContent = msg;
+        box.style.opacity = '1';
+        clearTimeout(toastTimeout);
+        toastTimeout = setTimeout(() => {
+          box.style.opacity = '0';
+        }, 3200);
+      }
+
+      function drawRoundRect(ctx, x, y, w, h, r) {
+        const radius = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + radius, y);
+        ctx.arcTo(x + w, y, x + w, y + h, radius);
+        ctx.arcTo(x + w, y + h, x, y + h, radius);
+        ctx.arcTo(x, y + h, x, y, radius);
+        ctx.arcTo(x, y, x + w, y, radius);
+        ctx.closePath();
+      }
+
+      if (typeof THREE === 'undefined') {
+        showToast('No se pudo cargar Three.js. Revisa la conexión a Internet.');
+        return;
+      }
+
+      // =======================================================================
+      // 1. ESTADO GLOBAL DE LA SIMULACIÓN Y COTAS MECÁNICAS
+      // =======================================================================
+      const state = {
+        isRunning: true,
+        direction: 1,            // 1 = horario rodillos, -1 = antihorario
+        speedMode: 'normal',     // 'slow' (explicar) | 'normal' (taller)
+        rollerRPM: 4.5,          // 1.8 RPM lenta | 4.5 RPM normal
+        guideStep: 0,            // 0 = Libre | 1..4 pasos de la clase
+        focusMode: false,        // Modo pizarra/enfoque: atenúa fondo al leer fichas
+        soundEnabled: false,     // Silenciado por defecto para aula con varios visores
+        vrScaleMode: 'real',     // 'real' (escala 1:1 en nave) | 'model' (maqueta)
+        vrPanelDocked: true,     // true = en pupitre físico | false = flotando frente al usuario
+
+        // Cotas mecánicas reales en metros
+        driveFrameX: -0.82,
+        idlerFrameX: 0.82,
+        rollerRadius: 0.16,
+        rollerWidth: 0.13,
+        rollerCenterY: 0.31,
+        rollerSpacingZ: 0.88,    // Distancia entre ejes de la pareja de rodillos
+        shellRadius: 0.56,       // Radio exterior de la virola (Ø 1,12 m)
+        shellLength: 2.24,       // Longitud total de las dos virolas unidas
+        weldArcAngle: 1.35       // Avance inicial visible del cordón circunferencial
+      };
+
+      const R_roller = state.rollerRadius;
+      const R_shell = state.shellRadius;
+      const halfSpanZ = state.rollerSpacingZ / 2;
+      const shellCenterY = state.rollerCenterY + Math.sqrt(
+        Math.max(0.01, Math.pow(R_roller + R_shell, 2) - Math.pow(halfSpanZ, 2))
+      );
+      const topShellY = shellCenterY + R_shell;
+      const halfLen = state.shellLength / 2;
+
+      // =======================================================================
+      // 2. ESCENA, CÁMARA, RENDERIZADOR Y LUCES (ESTUDIO LUMINOSO PARA VR)
+      // =======================================================================
+      const container = document.getElementById('canvas-container');
+      const scene = new THREE.Scene();
+      const bgLightColor = new THREE.Color(0xdce4ec);
+      const bgFocusColor = new THREE.Color(0x8fa0b3);
+      scene.background = bgLightColor.clone();
+      scene.fog = new THREE.Fog(0xdce4ec, 22, 58);
+
+      // Rig del jugador para locomoción en Meta Quest 3 (cámara + mandos viajan juntos)
+      const playerRig = new THREE.Group();
+      scene.add(playerRig);
+
+      const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.05, 90);
+      camera.position.set(2.35, 1.85, 2.75);
+      playerRig.add(camera);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.xr.enabled = true;
+      container.appendChild(renderer.domElement);
+
+      // Iluminación equilibrada para comodidad visual en Meta Quest 3
+      const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x94a3b8, 1.05);
+      hemiLight.position.set(0, 9.5, 0);
+      scene.add(hemiLight);
+
+      const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.45);
+      keyLight.position.set(4.5, 8.8, 5.2);
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.width = 1024;
+      keyLight.shadow.mapSize.height = 1024;
+      keyLight.shadow.camera.near = 1;
+      keyLight.shadow.camera.far = 22;
+      keyLight.shadow.camera.left = -4.2;
+      keyLight.shadow.camera.right = 4.2;
+      keyLight.shadow.camera.top = 4.2;
+      keyLight.shadow.camera.bottom = -4.2;
+      keyLight.shadow.bias = -0.0005;
+      scene.add(keyLight);
+
+      const fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.55);
+      fillLight.position.set(-5.0, 4.5, -4.0);
+      scene.add(fillLight);
+
+      // =======================================================================
+      // 2B. NAVE INDUSTRIAL DIÁFANA DE CALDERERÍA PESADA (BAJA CARGA POLIGONAL)
+      // =======================================================================
+      const HALL = { width: 24, length: 32, height: 10 };
+      const PEDESTAL_POS = new THREE.Vector3(-1.68, 0, 1.62);
+      const PEDESTAL_YAW = 0.52;
+
+      function createSafetyZoneTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 512;
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, 512, 512);
+
+        // Franja perimetral amarilla y negra de taller
+        const border = 26;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, 512, 512);
+        ctx.rect(border, border, 512 - border * 2, 512 - border * 2);
+        ctx.clip('evenodd');
+
+        ctx.fillStyle = '#eab308';
+        ctx.fillRect(0, 0, 512, 512);
+
+        ctx.fillStyle = '#1e293b';
+        ctx.translate(256, 256);
+        ctx.rotate(-Math.PI / 4);
+        for (let x = -520; x < 520; x += 44) {
+          ctx.fillRect(x, -520, 20, 1040);
+        }
+        ctx.restore();
+
+        // Línea interior limpia
+        ctx.strokeStyle = 'rgba(234, 179, 8, 0.55)';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(border + 8, border + 8, 512 - (border + 8) * 2, 512 - (border + 8) * 2);
+
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.anisotropy = 4;
+        return tex;
+      }
+
+      function buildIndustrialHall() {
+        const hallGroup = new THREE.Group();
+        scene.add(hallGroup);
+
+        const matConcreteFloor = new THREE.MeshStandardMaterial({ color: 0xc2cbd4, roughness: 0.86, metalness: 0.06 });
+        const matWallLower = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85, metalness: 0.08 });
+        const matWallUpper = new THREE.MeshStandardMaterial({ color: 0xdbe3ec, roughness: 0.78, metalness: 0.05 });
+        const matRoof = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.85, metalness: 0.1 });
+        const matSkylight = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+        const matSteelBeam = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.55, metalness: 0.55 });
+        const matCraneYellow = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.38, metalness: 0.42 });
+        const matPedestal = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.48, metalness: 0.65 });
+
+        const halfW = HALL.width / 2;
+        const halfL = HALL.length / 2;
+        const H = HALL.height;
+
+        // Suelo de hormigón pulido + juntas de dilatación sutiles
+        const floor = new THREE.Mesh(new THREE.PlaneGeometry(HALL.width, HALL.length), matConcreteFloor);
+        floor.rotation.x = -Math.PI / 2;
+        floor.receiveShadow = true;
+        hallGroup.add(floor);
+
+        const floorGrid = new THREE.GridHelper(32, 16, 0x9aa6b5, 0xb0bcc9);
+        floorGrid.position.y = 0.003;
+        hallGroup.add(floorGrid);
+
+        // Perímetro de seguridad amarillo y negro alrededor del virador
+        const safetyZone = new THREE.Mesh(
+          new THREE.PlaneGeometry(4.3, 3.5),
+          new THREE.MeshBasicMaterial({ map: createSafetyZoneTexture(), transparent: true, opacity: 0.9 })
+        );
+        safetyZone.rotation.x = -Math.PI / 2;
+        safetyZone.position.set(0, 0.006, -0.18);
+        hallGroup.add(safetyZone);
+
+        // Paredes perimetrales (zócalo de hormigón + panel claro superior)
+        const dadoH = 2.2;
+        const upperH = H - dadoH;
+
+        function addWall(w, posX, posZ, rotY) {
+          const lower = new THREE.Mesh(new THREE.PlaneGeometry(w, dadoH), matWallLower);
+          lower.position.set(posX, dadoH / 2, posZ);
+          lower.rotation.y = rotY;
+          hallGroup.add(lower);
+
+          const upper = new THREE.Mesh(new THREE.PlaneGeometry(w, upperH), matWallUpper);
+          upper.position.set(posX, dadoH + upperH / 2, posZ);
+          upper.rotation.y = rotY;
+          hallGroup.add(upper);
+        }
+
+        addWall(HALL.width, 0, -halfL, 0);                 // Fondo
+        addWall(HALL.width, 0, halfL, Math.PI);            // Trasera
+        addWall(HALL.length, -halfW, 0, Math.PI / 2);      // Izquierda
+        addWall(HALL.length, halfW, 0, -Math.PI / 2);      // Derecha
+
+        // Portón industrial amplio en la pared trasera para referencia de escala
+        const gate = new THREE.Mesh(
+          new THREE.PlaneGeometry(6.2, 5.4),
+          new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7, metalness: 0.25 })
+        );
+        gate.position.set(0, 2.7, halfL - 0.04);
+        gate.rotation.y = Math.PI;
+        hallGroup.add(gate);
+
+        // Cubierta y lucernarios longitudinales de luz natural
+        const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(HALL.width, HALL.length), matRoof);
+        ceiling.rotation.x = Math.PI / 2;
+        ceiling.position.y = H;
+        hallGroup.add(ceiling);
+
+        [-4.8, 4.8].forEach((xSky) => {
+          const skylight = new THREE.Mesh(new THREE.PlaneGeometry(2.4, HALL.length - 4), matSkylight);
+          skylight.rotation.x = Math.PI / 2;
+          skylight.position.set(xSky, H - 0.04, 0);
+          hallGroup.add(skylight);
+        });
+
+        // Pórticos metálicos estructurales (pilares + jácenas cada 6 m)
+        for (let z = -12; z <= 12; z += 6) {
+          [-halfW + 0.28, halfW - 0.28].forEach((xCol) => {
+            const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.42, H, 0.42), matSteelBeam);
+            pillar.position.set(xCol, H / 2, z);
+            hallGroup.add(pillar);
+
+            // Ménsula de apoyo para la viga carril del puente grúa
+            const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.48, 0.36), matSteelBeam);
+            bracket.position.set(xCol > 0 ? xCol - 0.38 : xCol + 0.38, 7.25, z);
+            hallGroup.add(bracket);
+          });
+
+          const roofBeam = new THREE.Mesh(new THREE.BoxGeometry(HALL.width - 0.4, 0.48, 0.28), matSteelBeam);
+          roofBeam.position.set(0, H - 0.35, z);
+          hallGroup.add(roofBeam);
+        }
+
+        // Vigas carril longitudinales del puente grúa
+        [-halfW + 0.78, halfW - 0.78].forEach((xRail) => {
+          const runway = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.56, HALL.length), matSteelBeam);
+          runway.position.set(xRail, 7.68, 0);
+          hallGroup.add(runway);
+        });
+
+        // Puente grúa birraíl amarillo en altura (referencia visual de carga de virolas)
+        const craneZ = -3.4;
+        const craneY = 8.22;
+        [-0.55, 0.55].forEach((dz) => {
+          const girder = new THREE.Mesh(new THREE.BoxGeometry(HALL.width - 1.4, 0.62, 0.30), matCraneYellow);
+          girder.position.set(0, craneY, craneZ + dz);
+          hallGroup.add(girder);
+        });
+
+        // Testeros del puente grúa sobre las vigas carril
+        [-halfW + 0.78, halfW - 0.78].forEach((xEnd) => {
+          const endTruck = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.42, 1.9), matPedestal);
+          endTruck.position.set(xEnd, craneY - 0.12, craneZ);
+          hallGroup.add(endTruck);
+        });
+
+        // Carro polipasto central + cables + pasteca con gancho
+        const trolley = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.46, 1.45), matPedestal);
+        trolley.position.set(0.4, craneY + 0.38, craneZ);
+        hallGroup.add(trolley);
+
+        [-0.14, 0.14].forEach((dx) => {
+          const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 2.5, 8), matPedestal);
+          cable.position.set(0.4 + dx, craneY - 1.15, craneZ);
+          hallGroup.add(cable);
+        });
+
+        const hookBlock = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.48, 0.24), matCraneYellow);
+        hookBlock.position.set(0.4, craneY - 2.48, craneZ);
+        hallGroup.add(hookBlock);
+
+        // Pupitre físico de operario junto a la zona de seguridad (base del panel VR)
+        const pedestalGroup = new THREE.Group();
+        pedestalGroup.position.copy(PEDESTAL_POS);
+        pedestalGroup.rotation.y = PEDESTAL_YAW;
+        hallGroup.add(pedestalGroup);
+
+        const pedFoot = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.04, 0.46), matPedestal);
+        pedFoot.position.y = 0.02;
+        pedestalGroup.add(pedFoot);
+
+        const pedPost = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.96, 0.14), matPedestal);
+        pedPost.position.y = 0.50;
+        pedPost.castShadow = true;
+        pedestalGroup.add(pedPost);
+
+        const pedDesk = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.05, 0.32), matSteelBeam);
+        pedDesk.position.set(0, 0.98, 0.03);
+        pedDesk.rotation.x = 0.26;
+        pedestalGroup.add(pedDesk);
+      }
+
+      buildIndustrialHall();
+
+      // =======================================================================
+      // 3. CONTROLADOR ORBITAL + CAMINAR WASD EN PANTALLA (SIN DEPENDENCIAS)
+      // =======================================================================
+      const orbit = {
+        target: new THREE.Vector3(0, 0.88, 0),
+        spherical: new THREE.Spherical(),
+        isDragging: false,
+        lastX: 0,
+        lastY: 0,
+        pinchDist: 0,
+        movedPixels: 0
+      };
+
+      const keysPressed = {};
+      window.addEventListener('keydown', (e) => { keysPressed[e.code] = true; });
+      window.addEventListener('keyup', (e) => { keysPressed[e.code] = false; });
+
+      function syncOrbitFromCamera() {
+        const offset = camera.position.clone().sub(orbit.target);
+        orbit.spherical.setFromVector3(offset);
+      }
+
+      function applyOrbitToCamera() {
+        orbit.spherical.phi = Math.max(0.18, Math.min(Math.PI / 2 - 0.04, orbit.spherical.phi));
+        orbit.spherical.radius = Math.max(1.35, Math.min(11.5, orbit.spherical.radius));
+        const offset = new THREE.Vector3().setFromSpherical(orbit.spherical);
+        camera.position.copy(orbit.target).add(offset);
+        camera.lookAt(orbit.target);
+      }
+
+      syncOrbitFromCamera();
+      applyOrbitToCamera();
+
+      renderer.domElement.addEventListener('pointerdown', (e) => {
+        if (renderer.xr.isPresenting) return;
+        orbit.isDragging = true;
+        orbit.lastX = e.clientX;
+        orbit.lastY = e.clientY;
+        orbit.movedPixels = 0;
+      });
+
+      window.addEventListener('pointerup', () => {
+        orbit.isDragging = false;
+      });
+
+      renderer.domElement.addEventListener('wheel', (e) => {
+        if (renderer.xr.isPresenting) return;
+        e.preventDefault();
+        orbit.spherical.radius *= (1 + e.deltaY * 0.001);
+        applyOrbitToCamera();
+      }, { passive: false });
+
+      renderer.domElement.addEventListener('touchstart', (e) => {
+        if (renderer.xr.isPresenting) return;
+        if (e.touches.length === 2) {
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          orbit.pinchDist = Math.hypot(dx, dy);
+        }
+      }, { passive: true });
+
+      renderer.domElement.addEventListener('touchmove', (e) => {
+        if (renderer.xr.isPresenting) return;
+        if (e.touches.length === 2) {
+          const dx = e.touches[0].clientX - e.touches[1].clientX;
+          const dy = e.touches[0].clientY - e.touches[1].clientY;
+          const dist = Math.hypot(dx, dy);
+          if (orbit.pinchDist > 0) {
+            orbit.spherical.radius *= (orbit.pinchDist / dist);
+            applyOrbitToCamera();
+          }
+          orbit.pinchDist = dist;
+        }
+      }, { passive: true });
+
+      // =======================================================================
+      // 4. MATERIALES INDUSTRIALES DE CALDERERÍA
+      // =======================================================================
+      const matFrameBlue = new THREE.MeshStandardMaterial({ color: 0x0f4c81, roughness: 0.36, metalness: 0.55 });
+      const matDarkSteel = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.72 });
+      const matMachinedSteel = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.25, metalness: 0.88 });
+      const matMotorYellow = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.35, metalness: 0.45 });
+      const matRollerRubber = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.78, metalness: 0.08 });
+      const matShellSteel = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.44, metalness: 0.78 });
+      const matBevel = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.32, metalness: 0.85 });
+      const matCopper = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.28, metalness: 0.85 });
+      const matFlux = new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.95, metalness: 0.0 });
+
+      const matWeldBead = new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        emissive: 0xff5500,
+        emissiveIntensity: 0.28,
+        roughness: 0.26,
+        metalness: 0.88
+      });
+
+      const matLongSeam = new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.16,
+        roughness: 0.22,
+        metalness: 0.92
+      });
+
+      const matHazBand = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        roughness: 0.55,
+        metalness: 0.72
+      });
+
+      // =======================================================================
+      // 5. CONSTRUCCIÓN DEL VIRADOR (UNIDAD MOTRIZ + UNIDAD LOCA + VIROLA)
+      // =======================================================================
+      const machineRoot = new THREE.Group();
+      scene.add(machineRoot);
+
+      const rollerGroups = [];
+
+      function createRollerAssembly(xPos, zPos) {
+        const rollerPivot = new THREE.Group();
+        rollerPivot.position.set(xPos, state.rollerCenterY, zPos);
+
+        // Banda de rodadura de poliuretano/goma
+        const tireGeo = new THREE.CylinderGeometry(R_roller, R_roller, state.rollerWidth, 32);
+        tireGeo.rotateZ(Math.PI / 2);
+        const tire = new THREE.Mesh(tireGeo, matRollerRubber);
+        tire.castShadow = true;
+        tire.receiveShadow = true;
+        rollerPivot.add(tire);
+
+        // Llanta metálica central
+        const rimGeo = new THREE.CylinderGeometry(R_roller * 0.62, R_roller * 0.62, state.rollerWidth + 0.012, 24);
+        rimGeo.rotateZ(Math.PI / 2);
+        const rim = new THREE.Mesh(rimGeo, matMachinedSteel);
+        rollerPivot.add(rim);
+
+        // Eje central
+        const axleGeo = new THREE.CylinderGeometry(0.032, 0.032, state.rollerWidth + 0.12, 16);
+        axleGeo.rotateZ(Math.PI / 2);
+        const axle = new THREE.Mesh(axleGeo, matDarkSteel);
+        rollerPivot.add(axle);
+
+        // 4 marcas radiales claras en la llanta para percibir el giro
+        for (let i = 0; i < 4; i++) {
+          const ang = (i * Math.PI) / 2;
+          const bolt = new THREE.Mesh(
+            new THREE.BoxGeometry(state.rollerWidth + 0.022, 0.022, 0.055),
+            matMotorYellow
+          );
+          bolt.position.set(0, Math.sin(ang) * R_roller * 0.42, Math.cos(ang) * R_roller * 0.42);
+          bolt.rotation.x = -ang;
+          rollerPivot.add(bolt);
+        }
+
+        machineRoot.add(rollerPivot);
+        rollerGroups.push(rollerPivot);
+
+        // Soportes/chumaceras del rodillo sobre la bancada
+        [-0.095, 0.095].forEach((dx) => {
+          const block = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.24, 0.24), matFrameBlue);
+          block.position.set(xPos + dx, 0.20, zPos);
+          block.castShadow = true;
+          block.receiveShadow = true;
+          machineRoot.add(block);
+        });
+      }
+
+      function createTurningRollUnit(xPos, isDrive) {
+        // Bancada principal de acero
+        const base = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.11, 1.38), matFrameBlue);
+        base.position.set(xPos, 0.055, 0);
+        base.castShadow = true;
+        base.receiveShadow = true;
+        machineRoot.add(base);
+
+        // Placas de anclaje al suelo
+        [-0.58, 0.58].forEach((zFoot) => {
+          const foot = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.025, 0.18), matDarkSteel);
+          foot.position.set(xPos, 0.0125, zFoot);
+          foot.receiveShadow = true;
+          machineRoot.add(foot);
+        });
+
+        // Orificios/guías de regulación entre ejes
+        for (let i = -2; i <= 2; i++) {
+          const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.125, 12), matMachinedSteel);
+          pin.position.set(xPos, 0.06, i * 0.16);
+          machineRoot.add(pin);
+        }
+
+        // Pareja de rodillos
+        createRollerAssembly(xPos, -halfSpanZ);
+        createRollerAssembly(xPos, halfSpanZ);
+
+        // Si es unidad motriz, añadir motorreductor amarillo y eje de transmisión
+        if (isDrive) {
+          const motorX = xPos - 0.30;
+
+          // Peana del motor
+          const motorBase = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.10, 0.44), matDarkSteel);
+          motorBase.position.set(motorX, 0.05, 0);
+          motorBase.castShadow = true;
+          machineRoot.add(motorBase);
+
+          // Reductor central
+          const gearbox = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.24, 0.26), matMotorYellow);
+          gearbox.position.set(motorX, 0.22, 0);
+          gearbox.castShadow = true;
+          machineRoot.add(gearbox);
+
+          // Motor eléctrico cilíndrico
+          const motorBody = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.28, 24), matMotorYellow);
+          motorBody.rotation.z = Math.PI / 2;
+          motorBody.position.set(motorX - 0.22, 0.24, 0);
+          motorBody.castShadow = true;
+          machineRoot.add(motorBody);
+
+          // Caja de bornes superior
+          const terminalBox = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.06, 0.09), matDarkSteel);
+          terminalBox.position.set(motorX - 0.20, 0.36, 0);
+          machineRoot.add(terminalBox);
+
+          // Eje longitudinal sincronizado que une el reductor con ambos rodillos
+          const driveShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, state.rollerSpacingZ + 0.08, 16), matMachinedSteel);
+          driveShaft.rotation.x = Math.PI / 2;
+          driveShaft.position.set(motorX + 0.06, 0.24, 0);
+          machineRoot.add(driveShaft);
+
+          // Cajas de transmisión lateral hacia cada rodillo
+          [-halfSpanZ, halfSpanZ].forEach((zR) => {
+            const coupling = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.12, 0.12), matDarkSteel);
+            coupling.position.set(xPos - 0.16, state.rollerCenterY - 0.04, zR);
+            machineRoot.add(coupling);
+          });
+        }
+      }
+
+      createTurningRollUnit(state.driveFrameX, true);
+      createTurningRollUnit(state.idlerFrameX, false);
+
+      // =======================================================================
+      // 6. VIROLA CILÍNDRICA CON COSTURAS LONGITUDINAL Y CIRCUNFERENCIAL
+      // =======================================================================
+      const shellGroup = new THREE.Group();
+      shellGroup.position.set(0, shellCenterY, 0);
+      machineRoot.add(shellGroup);
+
+      const bevelHalf = 0.012;
+      const wallThickness = 0.024;
+
+      function createHalfShell(xStart, xEnd) {
+        const len = Math.abs(xEnd - xStart);
+        const xMid = (xStart + xEnd) / 2;
+        const g = new THREE.Group();
+
+        // Pared exterior
+        const outerGeo = new THREE.CylinderGeometry(R_shell, R_shell, len, 56, 1, true);
+        outerGeo.rotateZ(Math.PI / 2);
+        const outer = new THREE.Mesh(outerGeo, matShellSteel);
+        outer.position.x = xMid;
+        outer.castShadow = true;
+        outer.receiveShadow = true;
+        g.add(outer);
+
+        // Pared interior
+        const innerGeo = new THREE.CylinderGeometry(R_shell - wallThickness, R_shell - wallThickness, len, 48, 1, true);
+        innerGeo.rotateZ(Math.PI / 2);
+        const innerMat = new THREE.MeshStandardMaterial({
+          color: 0x475569,
+          roughness: 0.65,
+          metalness: 0.6,
+          side: THREE.BackSide
+        });
+        const inner = new THREE.Mesh(innerGeo, innerMat);
+        inner.position.x = xMid;
+        g.add(inner);
+
+        // Anillos de espesor en los extremos abiertos
+        [xStart, xEnd].forEach((xCap) => {
+          const ringGeo = new THREE.RingGeometry(R_shell - wallThickness, R_shell, 48);
+          ringGeo.rotateY(xCap === xEnd ? Math.PI / 2 : -Math.PI / 2);
+          const ring = new THREE.Mesh(ringGeo, matMachinedSteel);
+          ring.position.x = xCap;
+          g.add(ring);
+        });
+
+        return g;
+      }
+
+      shellGroup.add(createHalfShell(-halfLen, -bevelHalf));
+      shellGroup.add(createHalfShell(bevelHalf, halfLen));
+
+      // Bisel central de la unión circunferencial
+      const bevelGeo = new THREE.CylinderGeometry(R_shell - 0.004, R_shell - 0.004, bevelHalf * 2.4, 56, 1, true);
+      bevelGeo.rotateZ(Math.PI / 2);
+      const bevelMesh = new THREE.Mesh(bevelGeo, matBevel);
+      shellGroup.add(bevelMesh);
+
+      // Bandas de contraste (ZAT) a ambos lados de la costura circunferencial central
+      [-0.024, 0.024].forEach((xOff) => {
+        const hazRingGeo = new THREE.CylinderGeometry(R_shell + 0.0012, R_shell + 0.0012, 0.016, 56, 1, true);
+        hazRingGeo.rotateZ(Math.PI / 2);
+        const hazRing = new THREE.Mesh(hazRingGeo, matHazBand);
+        hazRing.position.x = xOff;
+        shellGroup.add(hazRing);
+      });
+
+      // Costuras longitudinales bien visibles (contrapeadas 180° como exige la calderería real)
+      const longSeamAngleLeft = 0.42;
+      const longSeamAngleRight = longSeamAngleLeft + Math.PI;
+
+      function addLongitudinalSeam(xStart, xEnd, angleRad) {
+        const seamLen = Math.abs(xEnd - xStart) - 0.015;
+        const xMid = (xStart + xEnd) / 2;
+        const seamGroup = new THREE.Group();
+        seamGroup.position.set(xMid, Math.sin(angleRad) * R_shell, Math.cos(angleRad) * R_shell);
+        seamGroup.rotation.x = -angleRad;
+
+        // Cordón longitudinal en relieve metálico
+        const beadGeo = new THREE.CylinderGeometry(0.013, 0.013, seamLen, 14);
+        beadGeo.rotateZ(Math.PI / 2);
+        const bead = new THREE.Mesh(beadGeo, matLongSeam);
+        bead.scale.set(1, 0.65, 1.35);
+        seamGroup.add(bead);
+
+        // Banda de contraste / bisel a ambos lados del cordón longitudinal
+        const hazGeo = new THREE.BoxGeometry(seamLen, 0.004, 0.048);
+        const haz = new THREE.Mesh(hazGeo, matHazBand);
+        haz.position.y = -0.001;
+        seamGroup.add(haz);
+
+        shellGroup.add(seamGroup);
+      }
+
+      addLongitudinalSeam(-halfLen, -bevelHalf, longSeamAngleLeft);
+      addLongitudinalSeam(bevelHalf, halfLen, longSeamAngleRight);
+
+      // Cordón progresivo de soldadura circunferencial
+      let weldBeadMesh = null;
+      function updateWeldBead() {
+        if (weldBeadMesh) {
+          shellGroup.remove(weldBeadMesh);
+          weldBeadMesh.geometry.dispose();
+          weldBeadMesh = null;
+        }
+        const arc = Math.max(0.02, Math.min(Math.PI * 2, state.weldArcAngle));
+        const torusGeo = new THREE.TorusGeometry(R_shell + 0.002, 0.015, 12, Math.max(16, Math.floor(arc * 24)), arc);
+        torusGeo.rotateY(Math.PI / 2);
+        weldBeadMesh = new THREE.Mesh(torusGeo, matWeldBead);
+        // Alinear el frente del cordón con la generatriz superior (PA / 1G)
+        weldBeadMesh.rotation.x = Math.PI / 2 - arc;
+        shellGroup.add(weldBeadMesh);
+      }
+      updateWeldBead();
+
+      // =======================================================================
+      // 7. CABEZAL DE ARCO SUMERGIDO (SAW) Y LA COLUMNA EN POSICIÓN PA / 1G
+      // =======================================================================
+      const sawGroup = new THREE.Group();
+      machineRoot.add(sawGroup);
+
+      // Columna trasera ("la columna" o manipulador columna y brazo)
+      const columnZ = -1.18;
+      const columnH = topShellY + 0.72;
+      const columnMesh = new THREE.Mesh(new THREE.BoxGeometry(0.14, columnH, 0.14), matDarkSteel);
+      columnMesh.position.set(0, columnH / 2, columnZ);
+      columnMesh.castShadow = true;
+      sawGroup.add(columnMesh);
+
+      // Guía vertical frontal de la columna
+      const railMesh = new THREE.Mesh(new THREE.BoxGeometry(0.03, columnH - 0.14, 0.025), matMachinedSteel);
+      railMesh.position.set(0, columnH / 2, columnZ + 0.075);
+      sawGroup.add(railMesh);
+
+      const columnBase = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.045, 0.42), matDarkSteel);
+      columnBase.position.set(0, 0.0225, columnZ);
+      sawGroup.add(columnBase);
+
+      // Carro elevador del brazo sobre la columna
+      const carriageMesh = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.22), matMotorYellow);
+      carriageMesh.position.set(0, topShellY + 0.56, columnZ + 0.02);
+      carriageMesh.castShadow = true;
+      sawGroup.add(carriageMesh);
+
+      // Brazo en voladizo hasta el eje central superior de la virola
+      const boomLen = Math.abs(columnZ) + 0.12;
+      const boomMesh = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.10, boomLen), matFrameBlue);
+      boomMesh.position.set(0, topShellY + 0.56, columnZ / 2);
+      boomMesh.castShadow = true;
+      sawGroup.add(boomMesh);
+
+      // Cabezal motorizado SAW y boquilla de contacto
+      const headBody = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.18), matDarkSteel);
+      headBody.position.set(0, topShellY + 0.34, 0);
+      sawGroup.add(headBody);
+
+      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.011, 0.19, 16), matCopper);
+      nozzle.position.set(0, topShellY + 0.13, 0);
+      sawGroup.add(nozzle);
+
+      // Hilo de soldadura
+      const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 0.06, 8), matCopper);
+      wire.position.set(0, topShellY + 0.02, 0);
+      sawGroup.add(wire);
+
+      // Tolva de fundente SAW y tubo de descarga
+      const hopper = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.028, 0.26, 20), matMotorYellow);
+      hopper.position.set(0.17, topShellY + 0.36, -0.04);
+      sawGroup.add(hopper);
+
+      const fluxTube = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.24, 12), matDarkSteel);
+      fluxTube.position.set(0.09, topShellY + 0.16, -0.02);
+      fluxTube.rotation.z = 0.56;
+      sawGroup.add(fluxTube);
+
+      // Montículo de fundente sobre la generatriz superior (oculta el arco real)
+      const fluxPile = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.042, 18), matFlux);
+      fluxPile.position.set(0, topShellY + 0.016, 0);
+      sawGroup.add(fluxPile);
+
+      // Resplandor cálido controlado bajo el manto de fundente
+      const arcGlowMat = new THREE.MeshBasicMaterial({ color: 0xff7b29, transparent: true, opacity: 0.78 });
+      const arcGlow = new THREE.Mesh(new THREE.SphereGeometry(0.036, 14, 14), arcGlowMat);
+      arcGlow.scale.set(1.2, 0.45, 1.2);
+      arcGlow.position.set(0, topShellY + 0.012, 0);
+      sawGroup.add(arcGlow);
+
+      const arcLight = new THREE.PointLight(0xff7722, 1.8, 1.4);
+      arcLight.position.set(0, topShellY + 0.08, 0.04);
+      sawGroup.add(arcLight);
+
+      // Cota 3D orientativa de diámetro (solo visible al abrir la ficha de Torre Eólica)
+      const dimGroup = new THREE.Group();
+      dimGroup.position.set(halfLen + 0.09, shellCenterY, 0);
+      dimGroup.visible = false;
+      machineRoot.add(dimGroup);
+
+      const dimLineMat = new THREE.LineBasicMaterial({ color: 0x0284c7 });
+      const dimShaftGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, -R_shell, 0),
+        new THREE.Vector3(0, R_shell, 0)
+      ]);
+      dimGroup.add(new THREE.Line(dimShaftGeo, dimLineMat));
+
+      // Líneas testigo superior e inferior y puntas de flecha
+      [R_shell, -R_shell].forEach((yEnd) => {
+        const tickGeo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(-0.08, yEnd, 0),
+          new THREE.Vector3(0.05, yEnd, 0)
+        ]);
+        dimGroup.add(new THREE.Line(tickGeo, dimLineMat));
+
+        const cone = new THREE.Mesh(
+          new THREE.ConeGeometry(0.022, 0.06, 12),
+          new THREE.MeshBasicMaterial({ color: 0x0284c7 })
+        );
+        cone.position.set(0, yEnd > 0 ? yEnd - 0.03 : yEnd + 0.03, 0);
+        if (yEnd < 0) cone.rotation.z = Math.PI;
+        dimGroup.add(cone);
+      });
+
+      const dimCanvas = document.createElement('canvas');
+      dimCanvas.width = 320;
+      dimCanvas.height = 90;
+      const dCtx = dimCanvas.getContext('2d');
+      dCtx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+      drawRoundRect(dCtx, 6, 6, 308, 78, 20);
+      dCtx.fill();
+      dCtx.lineWidth = 4;
+      dCtx.strokeStyle = '#38bdf8';
+      dCtx.stroke();
+      dCtx.fillStyle = '#ffffff';
+      dCtx.font = 'bold 30px Inter, sans-serif';
+      dCtx.textAlign = 'center';
+      dCtx.textBaseline = 'middle';
+      dCtx.fillText('Ø 3,5 – 4,5 m', 160, 46);
+      const dimLabelSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(dimCanvas), transparent: true, depthTest: false })
+      );
+      dimLabelSprite.position.set(0.24, 0, 0);
+      dimLabelSprite.scale.set(0.46, 0.13, 1);
+      dimLabelSprite.renderOrder = 18;
+      dimGroup.add(dimLabelSprite);
+
+      // =======================================================================
+      // 8. MARCADORES RECOGIDOS Y PANELES DESPLEGABLES AL SEÑALAR CON EL HAZ
+      // =======================================================================
+      const infoPoints = [];
+      const infoHitMeshes = [];
+      const GUIDE_ORDER = [
+        [],
+        ['longitudinal_a', 'longitudinal_b'],
+        ['circunferencial'],
+        ['saw_pa', 'columna'],
+        ['torre_eolica']
+      ];
+
+      function createMarkerTexture(accentHex, badgeText) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 128;
+        canvas.height = 128;
+        const ctx = canvas.getContext('2d');
+
+        // Halo exterior sutil
+        ctx.fillStyle = accentHex + '33';
+        ctx.beginPath();
+        ctx.arc(64, 64, 58, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Círculo principal de alto contraste
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(64, 64, 42, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.lineWidth = 7;
+        ctx.strokeStyle = accentHex;
+        ctx.stroke();
+
+        // Símbolo (+) o identificador de paso (1A, 1B, 2, 3)
+        ctx.fillStyle = '#ffffff';
+        ctx.font = badgeText.length > 1 ? 'bold 36px Inter, sans-serif' : 'bold 48px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badgeText, 64, 66);
+
+        const tex = new THREE.CanvasTexture(canvas);
+        return tex;
+      }
+
+      function createInfoCardTexture(badge, title, lines, accentHex) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 640;
+        canvas.height = 250;
+        const ctx = canvas.getContext('2d');
+
+        // Fondo oscuro de alto contraste para lectura cómoda en Meta Quest 3
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.95)';
+        drawRoundRect(ctx, 10, 10, 620, 230, 28);
+        ctx.fill();
+
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = accentHex;
+        ctx.stroke();
+
+        // Pastilla superior de categoría
+        ctx.fillStyle = accentHex;
+        drawRoundRect(ctx, 34, 30, 250, 36, 18);
+        ctx.fill();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 19px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badge.toUpperCase(), 159, 49);
+
+        // Título grande
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 33px Inter, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillText(title, 34, 110);
+
+        // 2-3 líneas breves y directas
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = '500 23px Inter, sans-serif';
+        lines.forEach((line, idx) => {
+          ctx.fillText(line, 34, 152 + idx * 34);
+        });
+
+        const tex = new THREE.CanvasTexture(canvas);
+        return tex;
+      }
+
+      function createInteractiveInfoPoint({ id, parent, badge, markerLabel, title, lines, anchorPos, cardOffset, accentHex, uprightInMachine }) {
+        const anchorRoot = new THREE.Group();
+        anchorRoot.position.set(...anchorPos);
+        parent.add(anchorRoot);
+
+        // Marcador compacto recogido por defecto
+        const markerMat = new THREE.SpriteMaterial({
+          map: createMarkerTexture(accentHex, markerLabel),
+          transparent: true,
+          depthTest: false
+        });
+        const markerSprite = new THREE.Sprite(markerMat);
+        markerSprite.scale.set(0.16, 0.16, 1);
+        markerSprite.renderOrder = 15;
+        anchorRoot.add(markerSprite);
+
+        // Volumen invisible amplio para facilitar el apuntado con el haz en VR y ratón
+        const hitMesh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.16, 12, 12),
+          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.0, depthWrite: false })
+        );
+        hitMesh.userData.infoId = id;
+        anchorRoot.add(hitMesh);
+        infoHitMeshes.push(hitMesh);
+
+        // Ficha informativa desplegable (oculta por defecto)
+        const cardMat = new THREE.SpriteMaterial({
+          map: createInfoCardTexture(badge, title, lines, accentHex),
+          transparent: true,
+          opacity: 0.0,
+          depthTest: false
+        });
+        const cardSprite = new THREE.Sprite(cardMat);
+        cardSprite.scale.set(0.001, 0.001, 1);
+        cardSprite.visible = false;
+        cardSprite.renderOrder = 20;
+
+        // Línea guía entre el marcador y la ficha
+        const lineGeo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(cardOffset[0], cardOffset[1] - 0.14, cardOffset[2])
+        ]);
+        const lineMat = new THREE.LineBasicMaterial({
+          color: accentHex,
+          transparent: true,
+          opacity: 0.0
+        });
+        const guideLine = new THREE.Line(lineGeo, lineMat);
+        guideLine.visible = false;
+
+        if (uprightInMachine) {
+          machineRoot.add(cardSprite);
+          machineRoot.add(guideLine);
+        } else {
+          cardSprite.position.set(cardOffset[0], cardOffset[1], cardOffset[2]);
+          anchorRoot.add(cardSprite);
+          anchorRoot.add(guideLine);
+        }
+
+        infoPoints.push({
+          id,
+          anchorRoot,
+          markerSprite,
+          cardSprite,
+          guideLine,
+          cardOffset: new THREE.Vector3(cardOffset[0], cardOffset[1], cardOffset[2]),
+          uprightInMachine: !!uprightInMachine,
+          openProgress: 0,
+          graceTimer: 0,
+          isPinned: false
+        });
+      }
+
+      // 1A. Costura longitudinal izquierda (gira con la virola, ficha siempre hacia arriba)
+      createInteractiveInfoPoint({
+        id: 'longitudinal_a',
+        parent: shellGroup,
+        badge: 'Paso 1A · Virola izq.',
+        markerLabel: '1A',
+        title: 'Costura longitudinal (1A)',
+        lines: [
+          'Cierra la chapa cilindrada a lo largo del eje.',
+          'Se suelda antes de unir las virolas entre sí',
+          'y se contrapea 180° con la virola contigua.'
+        ],
+        anchorPos: [
+          -halfLen * 0.52,
+          Math.sin(longSeamAngleLeft) * (R_shell + 0.045),
+          Math.cos(longSeamAngleLeft) * (R_shell + 0.045)
+        ],
+        cardOffset: [-0.30, 0.44, 0.24],
+        accentHex: '#38bdf8',
+        uprightInMachine: true
+      });
+
+      // 1B. Costura longitudinal derecha contrapeada 180°
+      createInteractiveInfoPoint({
+        id: 'longitudinal_b',
+        parent: shellGroup,
+        badge: 'Paso 1B · Virola der.',
+        markerLabel: '1B',
+        title: 'Costura contrapeada (1B)',
+        lines: [
+          'Desfasada 180° respecto a la costura 1A.',
+          'Evita cruces de soldadura (crucetas) que',
+          'concentran tensiones y defectos críticos.'
+        ],
+        anchorPos: [
+          halfLen * 0.52,
+          Math.sin(longSeamAngleRight) * (R_shell + 0.045),
+          Math.cos(longSeamAngleRight) * (R_shell + 0.045)
+        ],
+        cardOffset: [0.30, 0.44, 0.24],
+        accentHex: '#38bdf8',
+        uprightInMachine: true
+      });
+
+      // 2. Costura circunferencial (anillo central de unión)
+      createInteractiveInfoPoint({
+        id: 'circunferencial',
+        parent: machineRoot,
+        badge: 'Paso 2 · Unión anular',
+        markerLabel: '2',
+        title: 'Costura circunferencial',
+        lines: [
+          'Une dos virolas por todo su perímetro exterior.',
+          'En SAW suele ejecutarse en multipasada a',
+          '50–70 cm/min de avance lineal continuo.'
+        ],
+        anchorPos: [0, shellCenterY + R_shell * 0.34, R_shell + 0.05],
+        cardOffset: [0.0, 0.24, 0.46],
+        accentHex: '#f43f5e'
+      });
+
+      // 3. Arco sumergido en posición PA / 1G
+      createInteractiveInfoPoint({
+        id: 'saw_pa',
+        parent: machineRoot,
+        badge: 'Paso 3 · Posición',
+        markerLabel: '3',
+        title: 'Arco sumergido · PA / 1G',
+        lines: [
+          'La virola gira bajo el cabezal fijo para',
+          'soldar siempre a las 12 h en plano (PA/1G),',
+          'bajo manto de fundente y sin proyecciones.'
+        ],
+        anchorPos: [0, topShellY + 0.14, 0.08],
+        cardOffset: [0.24, 0.46, 0.24],
+        accentHex: '#fb923c'
+      });
+
+      // 4. La Columna (Manipulador columna y brazo)
+      createInteractiveInfoPoint({
+        id: 'columna',
+        parent: machineRoot,
+        badge: 'Paso 3 · Manipulador',
+        markerLabel: '+',
+        title: 'La Columna (Columna y brazo)',
+        lines: [
+          'Conocida en taller como «la columna».',
+          'Regula en altura y alcance el cabezal SAW',
+          'para mantenerlo fijo sobre la generatriz.'
+        ],
+        anchorPos: [0, topShellY + 0.48, columnZ + 0.10],
+        cardOffset: [-0.46, 0.38, -0.04],
+        accentHex: '#a855f7'
+      });
+
+      // 5. Datos orientativos de virola (Ref. Torre Eólica)
+      createInteractiveInfoPoint({
+        id: 'torre_eolica',
+        parent: machineRoot,
+        badge: 'Paso 4 · Referencia',
+        markerLabel: '+',
+        title: 'Virola · Ref. Torre Eólica',
+        lines: [
+          'Ø típico: 3,5 a 4,5 m · Espesor: 25 a 60 mm.',
+          'Peso orientativo: 15 a 40 t (acero S355).',
+          'Ángulo de apoyo óptimo en rodillos: 45°–60°.'
+        ],
+        anchorPos: [halfLen + 0.06, shellCenterY + 0.18, 0.18],
+        cardOffset: [0.46, 0.44, 0.24],
+        accentHex: '#06b6d4'
+      });
+
+      // 6. Unidad motriz
+      createInteractiveInfoPoint({
+        id: 'motriz',
+        parent: machineRoot,
+        badge: 'Tracción',
+        markerLabel: '+',
+        title: 'Unidad motriz',
+        lines: [
+          'Motorreductor y transmisión que mueven los',
+          'rodillos tractores. Gira la virola por',
+          'fricción a velocidad constante y precisa.'
+        ],
+        anchorPos: [state.driveFrameX - 0.24, 0.56, 0.34],
+        cardOffset: [-0.30, 0.46, 0.36],
+        accentHex: '#f59e0b'
+      });
+
+      // 7. Unidad loca
+      createInteractiveInfoPoint({
+        id: 'loca',
+        parent: machineRoot,
+        badge: 'Apoyo',
+        markerLabel: '+',
+        title: 'Unidad loca',
+        lines: [
+          'Soporta el peso del otro extremo sin motor.',
+          'La distancia entre rodillos se regula según',
+          'el Ø para mantener un apoyo seguro (45°–60°).'
+        ],
+        anchorPos: [state.idlerFrameX + 0.08, 0.52, 0.56],
+        cardOffset: [0.30, 0.46, 0.34],
+        accentHex: '#22c55e'
+      });
+
+      function togglePinInfoPoint(infoId) {
+        infoPoints.forEach((pt) => {
+          pt.isPinned = (pt.id === infoId) ? !pt.isPinned : false;
+        });
+      }
+
+      // =======================================================================
+      // 9. SONIDO PROCEDIMENTAL (Web Audio API - Silenciado por defecto)
+      // =======================================================================
+      let audioCtx = null;
+      let masterGain = null;
+
+      function initAudioIfNeeded() {
+        if (audioCtx) return;
+        try {
+          const AudioCtor = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtor) return;
+          audioCtx = new AudioCtor();
+          masterGain = audioCtx.createGain();
+          masterGain.gain.value = 0.0;
+          masterGain.connect(audioCtx.destination);
+
+          // Zumbido grave de motorreductor + transformador SAW
+          const osc = audioCtx.createOscillator();
+          osc.type = 'sawtooth';
+          osc.frequency.value = 62;
+          const lp = audioCtx.createBiquadFilter();
+          lp.type = 'lowpass';
+          lp.frequency.value = 180;
+          const oscGain = audioCtx.createGain();
+          oscGain.gain.value = 0.14;
+          osc.connect(lp);
+          lp.connect(oscGain);
+          oscGain.connect(masterGain);
+          osc.start();
+
+          // Sutil siseo de arco sumergido bajo el fundente
+          const bufLen = audioCtx.sampleRate * 2;
+          const noiseBuf = audioCtx.createBuffer(1, bufLen, audioCtx.sampleRate);
+          const data = noiseBuf.getChannelData(0);
+          for (let i = 0; i < bufLen; i++) {
+            data[i] = (Math.random() * 2 - 1) * 0.25;
+          }
+          const noiseSrc = audioCtx.createBufferSource();
+          noiseSrc.buffer = noiseBuf;
+          noiseSrc.loop = true;
+          const bp = audioCtx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.value = 950;
+          bp.Q.value = 1.4;
+          const noiseGain = audioCtx.createGain();
+          noiseGain.gain.value = 0.09;
+          noiseSrc.connect(bp);
+          bp.connect(noiseGain);
+          noiseGain.connect(masterGain);
+          noiseSrc.start();
+        } catch (err) {
+          // Si el navegador restringe Web Audio, continuar en silencio
+        }
+      }
+
+      function updateAudioState() {
+        if (!audioCtx || !masterGain) return;
+        if (state.soundEnabled && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        const targetVol = (state.soundEnabled && state.isRunning) ? 0.22 : 0.0;
+        masterGain.gain.setTargetAtTime(targetVol, audioCtx.currentTime, 0.08);
+      }
+
+      // =======================================================================
+      // 10. PANEL FLOTANTE 3D PARA REALIDAD VIRTUAL (META QUEST 3)
+      // =======================================================================
+      const vrPanelGroup = new THREE.Group();
+      vrPanelGroup.visible = false;
+      scene.add(vrPanelGroup);
+
+      const vrPanelBg = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.26, 0.38),
+        new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.92 })
+      );
+      vrPanelGroup.add(vrPanelBg);
+
+      // Pie informativo breve en el panel VR (recordatorio botones B/Y y joysticks)
+      const vrFooterCanvas = document.createElement('canvas');
+      vrFooterCanvas.width = 960;
+      vrFooterCanvas.height = 56;
+      const vfCtx = vrFooterCanvas.getContext('2d');
+      vfCtx.fillStyle = '#94a3b8';
+      vfCtx.font = '600 22px Inter, sans-serif';
+      vfCtx.textAlign = 'center';
+      vfCtx.textBaseline = 'middle';
+      vfCtx.fillText('Joystick izq: caminar  ·  Joystick der: girar 30°  ·  Botón B / Y: traer o guardar panel', 480, 28);
+      const vrFooterMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.20, 0.06),
+        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(vrFooterCanvas), transparent: true })
+      );
+      vrFooterMesh.position.set(0, -0.155, 0.006);
+      vrPanelGroup.add(vrFooterMesh);
+
+      const vrButtons = [];
+
+      function createVRButton(id, x, y, w, h, action) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 360;
+        canvas.height = 130;
+        const tex = new THREE.CanvasTexture(canvas);
+        const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true });
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+        mesh.position.set(x, y, 0.006);
+        mesh.userData = { id, canvas, tex, action, isHovered: false };
+        vrPanelGroup.add(mesh);
+        vrButtons.push(mesh);
+        return mesh;
+      }
+
+      function drawVRButton(btn, label, bgHex) {
+        const { canvas, tex, isHovered } = btn.userData;
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = bgHex;
+        drawRoundRect(ctx, 8, 8, canvas.width - 16, canvas.height - 16, 26);
+        ctx.fill();
+
+        ctx.lineWidth = isHovered ? 8 : 3;
+        ctx.strokeStyle = isHovered ? '#38bdf8' : 'rgba(255,255,255,0.28)';
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = label.length > 11 ? 'bold 26px Inter, sans-serif' : 'bold 30px Inter, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, canvas.width / 2, canvas.height / 2 + 2);
+
+        tex.needsUpdate = true;
+      }
+
+      // Fila superior: las 3 acciones esenciales
+      const vrBtnPlay = createVRButton('play', -0.40, 0.095, 0.37, 0.125, togglePlay);
+      const vrBtnDir = createVRButton('dir', 0.0, 0.095, 0.37, 0.125, toggleDirection);
+      const vrBtnSpeed = createVRButton('speed', 0.40, 0.095, 0.37, 0.125, toggleSpeed);
+
+      // Fila inferior: clase, escala 1:1 / maqueta, enfoque, sonido y centrar
+      const vrBtnGuide = createVRButton('guide', -0.48, -0.048, 0.225, 0.112, cycleGuideStep);
+      const vrBtnScale = createVRButton('scale', -0.24, -0.048, 0.225, 0.112, toggleVRScale);
+      const vrBtnFocus = createVRButton('focus', 0.0, -0.048, 0.225, 0.112, toggleFocusMode);
+      const vrBtnSound = createVRButton('sound', 0.24, -0.048, 0.225, 0.112, toggleSound);
+      const vrBtnCenter = createVRButton('center', 0.48, -0.048, 0.225, 0.112, resetVRPlacement);
+
+      function dockVRPanelToPedestal() {
+        state.vrPanelDocked = true;
+        vrPanelGroup.position.set(PEDESTAL_POS.x, 1.18, PEDESTAL_POS.z + 0.02);
+        vrPanelGroup.rotation.set(-0.24, PEDESTAL_YAW, 0, 'YXZ');
+        vrPanelGroup.scale.setScalar(0.76);
+      }
+
+      function summonVRPanelInFront() {
+        state.vrPanelDocked = false;
+        const xrCam = renderer.xr.getCamera(camera);
+        const headPos = new THREE.Vector3();
+        const headDir = new THREE.Vector3();
+        xrCam.getWorldPosition(headPos);
+        xrCam.getWorldDirection(headDir);
+        headDir.y = 0;
+        if (headDir.lengthSq() < 0.001) headDir.set(0, 0, -1);
+        headDir.normalize();
+
+        vrPanelGroup.position.set(
+          headPos.x + headDir.x * 1.18,
+          Math.max(0.85, headPos.y - 0.30),
+          headPos.z + headDir.z * 1.18
+        );
+        vrPanelGroup.lookAt(headPos.x, headPos.y - 0.12, headPos.z);
+        vrPanelGroup.scale.setScalar(0.88);
+      }
+
+      function toggleVRPanelDock() {
+        if (state.vrPanelDocked) {
+          summonVRPanelInFront();
+        } else {
+          dockVRPanelToPedestal();
+        }
+      }
+
+      dockVRPanelToPedestal();
+
+      function refreshVRButtons() {
+        drawVRButton(
+          vrBtnPlay,
+          state.isRunning ? '❚❚ EN MARCHA' : '▶ PARADO',
+          state.isRunning ? '#059669' : '#d97706'
+        );
+        drawVRButton(
+          vrBtnDir,
+          state.direction === 1 ? '↻ HORARIO' : '↺ ANTIHORARIO',
+          '#1e3a5f'
+        );
+        drawVRButton(
+          vrBtnSpeed,
+          state.speedMode === 'slow' ? 'VEL: LENTA' : 'VEL: NORMAL',
+          state.speedMode === 'slow' ? '#0284c7' : '#334155'
+        );
+        drawVRButton(
+          vrBtnGuide,
+          state.guideStep === 0 ? 'GUÍA: LIBRE' : `PASO ${state.guideStep}/4`,
+          state.guideStep > 0 ? '#0284c7' : '#334155'
+        );
+        drawVRButton(
+          vrBtnScale,
+          state.vrScaleMode === 'real' ? 'ESCALA 1:1' : 'MAQUETA',
+          state.vrScaleMode === 'real' ? '#0f4c81' : '#7c3aed'
+        );
+        drawVRButton(
+          vrBtnFocus,
+          state.focusMode ? 'ENFOQUE: SÍ' : 'ENFOQUE: NO',
+          state.focusMode ? '#0f4c81' : '#334155'
+        );
+        drawVRButton(
+          vrBtnSound,
+          state.soundEnabled ? 'SONIDO: SÍ' : 'SONIDO: NO',
+          state.soundEnabled ? '#0f4c81' : '#334155'
+        );
+        drawVRButton(vrBtnCenter, '⟲ CENTRAR', '#475569');
+      }
+
+      // =======================================================================
+      // 11. ACCIONES COMPARTIDAS (SINCRONIZADAS ENTRE PANTALLA Y VR)
+      // =======================================================================
+      function togglePlay() {
+        state.isRunning = !state.isRunning;
+        syncUI();
+      }
+
+      function toggleDirection() {
+        state.direction *= -1;
+        syncUI();
+      }
+
+      function toggleSpeed() {
+        if (state.speedMode === 'normal') {
+          state.speedMode = 'slow';
+          state.rollerRPM = 1.8;
+        } else {
+          state.speedMode = 'normal';
+          state.rollerRPM = 4.5;
+        }
+        syncUI();
+      }
+
+      function cycleGuideStep() {
+        state.guideStep = (state.guideStep + 1) % GUIDE_ORDER.length;
+        infoPoints.forEach((pt) => { pt.isPinned = false; });
+        syncUI();
+      }
+
+      function toggleVRScale() {
+        state.vrScaleMode = state.vrScaleMode === 'real' ? 'model' : 'real';
+        applyVRScalePlacement();
+        syncUI();
+      }
+
+      function toggleFocusMode() {
+        state.focusMode = !state.focusMode;
+        syncUI();
+      }
+
+      function toggleSound() {
+        initAudioIfNeeded();
+        state.soundEnabled = !state.soundEnabled;
+        syncUI();
+      }
+
+      function applyVRScalePlacement() {
+        if (state.vrScaleMode === 'real') {
+          machineRoot.position.set(0, 0, 0);
+          machineRoot.rotation.set(0, 0, 0);
+          machineRoot.scale.setScalar(1.0);
+        } else {
+          // Modo maqueta: tamaño manipulable justo frente a la posición del alumno
+          const xrCam = renderer.xr.getCamera(camera);
+          const headPos = new THREE.Vector3();
+          const headDir = new THREE.Vector3();
+          xrCam.getWorldPosition(headPos);
+          xrCam.getWorldDirection(headDir);
+          headDir.y = 0;
+          if (headDir.lengthSq() < 0.001) headDir.set(0, 0, -1);
+          headDir.normalize();
+
+          machineRoot.scale.setScalar(0.54);
+          machineRoot.position.set(
+            headPos.x + headDir.x * 1.45,
+            0.42,
+            headPos.z + headDir.z * 1.45
+          );
+          machineRoot.rotation.set(0, Math.atan2(-headDir.x, -headDir.z), 0);
+        }
+      }
+
+      function resetVRPlacement() {
+        if (renderer.xr.isPresenting) {
+          state.vrScaleMode = 'real';
+          playerRig.position.set(0, 0, 3.25);
+          playerRig.rotation.set(0, 0, 0);
+          machineRoot.position.set(0, 0, 0);
+          machineRoot.rotation.set(0, 0, 0);
+          machineRoot.scale.setScalar(1.0);
+          dockVRPanelToPedestal();
+          syncUI();
+        } else {
+          camera.position.set(2.35, 1.85, 2.75);
+          orbit.target.set(0, 0.88, 0);
+          syncOrbitFromCamera();
+          applyOrbitToCamera();
+        }
+      }
+
+      function syncUI() {
+        const btnPlay = document.getElementById('btn-play');
+        const playIcon = document.getElementById('play-icon');
+        const playLabel = document.getElementById('play-label');
+        const hudLed = document.getElementById('hud-led');
+
+        if (state.isRunning) {
+          playIcon.textContent = '❚❚';
+          playLabel.textContent = 'En marcha';
+          btnPlay.className = 'btn-tap px-4 sm:px-5 py-3 rounded-2xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm min-w-[116px] sm:min-w-[132px] flex items-center justify-center gap-2';
+          hudLed.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.7)]';
+        } else {
+          playIcon.textContent = '▶';
+          playLabel.textContent = 'Parado';
+          btnPlay.className = 'btn-tap px-4 sm:px-5 py-3 rounded-2xl text-xs sm:text-sm font-bold bg-amber-500 hover:bg-amber-400 text-white shadow-sm min-w-[116px] sm:min-w-[132px] flex items-center justify-center gap-2';
+          hudLed.className = 'w-2.5 h-2.5 rounded-full bg-slate-400';
+        }
+
+        document.getElementById('dir-icon').textContent = state.direction === 1 ? '↻' : '↺';
+        document.getElementById('dir-label').textContent = state.direction === 1 ? 'Horario' : 'Antihorario';
+        document.getElementById('speed-label').textContent = state.speedMode === 'slow' ? 'Vel: Lenta' : 'Vel: Normal';
+
+        const guideBtn = document.getElementById('hud-guide-btn');
+        const guideNames = [
+          'Guía: Libre',
+          'Paso 1/4 · Longitudinales',
+          'Paso 2/4 · Circunferencial',
+          'Paso 3/4 · Columna y PA/1G',
+          'Paso 4/4 · Ref. Torre Eólica'
+        ];
+        guideBtn.textContent = guideNames[state.guideStep];
+        guideBtn.classList.toggle('text-[#0f4c81]', state.guideStep > 0);
+        guideBtn.classList.toggle('text-slate-700', state.guideStep === 0);
+
+        const focusBtn = document.getElementById('hud-focus-btn');
+        focusBtn.textContent = state.focusMode ? 'Enfoque: Sí' : 'Enfoque: No';
+        focusBtn.classList.toggle('text-[#0f4c81]', state.focusMode);
+        focusBtn.classList.toggle('text-slate-600', !state.focusMode);
+
+        const sndBtn = document.getElementById('hud-sound-btn');
+        sndBtn.textContent = state.soundEnabled ? 'Sonido: Sí' : 'Sonido: No';
+        sndBtn.classList.toggle('text-[#0f4c81]', state.soundEnabled);
+        sndBtn.classList.toggle('text-slate-600', !state.soundEnabled);
+
+        refreshVRButtons();
+        updateAudioState();
+      }
+
+      document.getElementById('btn-play').addEventListener('click', togglePlay);
+      document.getElementById('btn-dir').addEventListener('click', toggleDirection);
+      document.getElementById('btn-speed').addEventListener('click', toggleSpeed);
+      document.getElementById('hud-guide-btn').addEventListener('click', cycleGuideStep);
+      document.getElementById('hud-focus-btn').addEventListener('click', toggleFocusMode);
+      document.getElementById('hud-sound-btn').addEventListener('click', toggleSound);
+      document.getElementById('hud-reset-btn').addEventListener('click', resetVRPlacement);
+      syncUI();
+
+      // =======================================================================
+      // 12. INTERACCIÓN CON RAYCASTER (PANTALLA + MANDOS META QUEST 3)
+      // =======================================================================
+      const raycaster = new THREE.Raycaster();
+      const tempMatrix = new THREE.Matrix4();
+      const pointerNdc = new THREE.Vector2(-99, -99);
+      let screenHoveredInfoId = null;
+
+      function updateScreenHover(clientX, clientY) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointerNdc, camera);
+        const hits = raycaster.intersectObjects(infoHitMeshes, false);
+        screenHoveredInfoId = hits.length > 0 ? hits[0].object.userData.infoId : null;
+        renderer.domElement.style.cursor = screenHoveredInfoId ? 'pointer' : (orbit.isDragging ? 'grabbing' : 'grab');
+      }
+
+      renderer.domElement.addEventListener('pointermove', (e) => {
+        if (renderer.xr.isPresenting) return;
+        if (orbit.isDragging) {
+          const dx = e.clientX - orbit.lastX;
+          const dy = e.clientY - orbit.lastY;
+          orbit.lastX = e.clientX;
+          orbit.lastY = e.clientY;
+          orbit.movedPixels += Math.hypot(dx, dy);
+          orbit.spherical.theta -= dx * 0.007;
+          orbit.spherical.phi -= dy * 0.007;
+          applyOrbitToCamera();
+        }
+        updateScreenHover(e.clientX, e.clientY);
+      });
+
+      renderer.domElement.addEventListener('click', (e) => {
+        if (renderer.xr.isPresenting || orbit.movedPixels > 8) return;
+        updateScreenHover(e.clientX, e.clientY);
+        if (screenHoveredInfoId) {
+          togglePinInfoPoint(screenHoveredInfoId);
+        }
+      });
+
+      // Mandos WebXR (Meta Quest 3)
+      const controllers = [];
+      const xrLocomotion = {
+        snapReady: true,
+        panelBtnWasDown: false,
+        walkSpeed: 2.35
+      };
+
+      const xrGrab = {
+        active: [],
+        startMachinePos: new THREE.Vector3(),
+        startMachineRotY: 0,
+        startMachineScale: 1,
+        startCtrlPos: new THREE.Vector3(),
+        startCtrlYaw: 0,
+        startPairDist: 1
+      };
+
+      function getControllerWorldPos(ctrl, outVec) {
+        return ctrl.getWorldPosition(outVec || new THREE.Vector3());
+      }
+
+      function getControllerWorldYaw(ctrl) {
+        const q = new THREE.Quaternion();
+        ctrl.getWorldQuaternion(q);
+        const euler = new THREE.Euler().setFromQuaternion(q, 'YXZ');
+        return euler.y;
+      }
+
+      function getHitVRButton(controller) {
+        tempMatrix.identity().extractRotation(controller.matrixWorld);
+        raycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
+        raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tempMatrix);
+        const hits = raycaster.intersectObjects(vrButtons, false);
+        return hits.length > 0 ? hits[0].object : null;
+      }
+
+      function getHitInfoPoint(controller) {
+        tempMatrix.identity().extractRotation(controller.matrixWorld);
+        raycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
+        raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tempMatrix);
+        const hits = raycaster.intersectObjects(infoHitMeshes, false);
+        return hits.length > 0 ? hits[0].object.userData.infoId : null;
+      }
+
+      function captureGrabSnapshot() {
+        xrGrab.startMachinePos.copy(machineRoot.position);
+        xrGrab.startMachineRotY = machineRoot.rotation.y;
+        xrGrab.startMachineScale = machineRoot.scale.x;
+        if (xrGrab.active.length === 1) {
+          getControllerWorldPos(xrGrab.active[0], xrGrab.startCtrlPos);
+          xrGrab.startCtrlYaw = getControllerWorldYaw(xrGrab.active[0]);
+        } else if (xrGrab.active.length >= 2) {
+          const p0 = getControllerWorldPos(xrGrab.active[0]);
+          const p1 = getControllerWorldPos(xrGrab.active[1]);
+          xrGrab.startPairDist = Math.max(0.05, p0.distanceTo(p1));
+        }
+      }
+
+      for (let i = 0; i < 2; i++) {
+        const ctrl = renderer.xr.getController(i);
+        ctrl.userData.handedness = null;
+        ctrl.userData.gamepad = null;
+
+        ctrl.addEventListener('connected', (e) => {
+          ctrl.userData.handedness = e.data ? e.data.handedness : null;
+          ctrl.userData.gamepad = e.data ? e.data.gamepad : null;
+        });
+
+        ctrl.addEventListener('disconnected', () => {
+          ctrl.userData.handedness = null;
+          ctrl.userData.gamepad = null;
+        });
+
+        // Haz láser visible para señalar botones y marcadores
+        const rayGeo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(0, 0, -4.5)
+        ]);
+        const rayMat = new THREE.LineBasicMaterial({ color: 0x0f4c81, transparent: true, opacity: 0.85 });
+        const rayLine = new THREE.Line(rayGeo, rayMat);
+        ctrl.add(rayLine);
+        ctrl.userData.ray = rayLine;
+
+        // Gatillo: pulsa botón VR, fija ficha o (en modo Maqueta) agarra el equipo
+        ctrl.addEventListener('selectstart', (e) => {
+          const hitBtn = getHitVRButton(e.target);
+          if (hitBtn) {
+            hitBtn.userData.action();
+            return;
+          }
+          const hitInfoId = getHitInfoPoint(e.target);
+          if (hitInfoId) {
+            togglePinInfoPoint(hitInfoId);
+            return;
+          }
+          if (state.vrScaleMode === 'model' && !xrGrab.active.includes(e.target)) {
+            xrGrab.active.push(e.target);
+            captureGrabSnapshot();
+          }
+        });
+
+        ctrl.addEventListener('selectend', (e) => {
+          xrGrab.active = xrGrab.active.filter((c) => c !== e.target);
+          if (xrGrab.active.length > 0) captureGrabSnapshot();
+        });
+
+        // Agarre lateral (squeeze): permite mover/escalar en modo Maqueta
+        ctrl.addEventListener('squeezestart', (e) => {
+          if (state.vrScaleMode === 'model' && !xrGrab.active.includes(e.target)) {
+            xrGrab.active.push(e.target);
+            captureGrabSnapshot();
+          }
+        });
+
+        ctrl.addEventListener('squeezeend', (e) => {
+          xrGrab.active = xrGrab.active.filter((c) => c !== e.target);
+          if (xrGrab.active.length > 0) captureGrabSnapshot();
+        });
+
+        playerRig.add(ctrl);
+        controllers.push(ctrl);
+      }
+
+      let xrHoveredInfoIds = new Set();
+
+      function updateXRLocomotion(dt) {
+        const session = renderer.xr.getSession();
+        if (!session) return;
+
+        let moveX = 0;
+        let moveY = 0;
+        let turnX = 0;
+        let anyPanelBtnDown = false;
+
+        for (const src of session.inputSources) {
+          if (!src.gamepad) continue;
+          const axes = src.gamepad.axes || [];
+          const buttons = src.gamepad.buttons || [];
+
+          // En Meta Quest 3 (xr-standard): el thumbstick está en axes[2], axes[3]
+          const stickX = axes.length >= 4 ? axes[2] : (axes[0] || 0);
+          const stickY = axes.length >= 4 ? axes[3] : (axes[1] || 0);
+
+          if (src.handedness === 'left') {
+            moveX = stickX;
+            moveY = stickY;
+          } else if (src.handedness === 'right') {
+            turnX = stickX;
+          }
+
+          // Botones B / Y (índice 5) o A / X (índice 4) para traer/guardar el panel VR
+          if ((buttons[5] && buttons[5].pressed) || (buttons[4] && buttons[4].pressed)) {
+            anyPanelBtnDown = true;
+          }
+        }
+
+        // Alternar panel entre pupitre físico y frente al usuario
+        if (anyPanelBtnDown && !xrLocomotion.panelBtnWasDown) {
+          toggleVRPanelDock();
+        }
+        xrLocomotion.panelBtnWasDown = anyPanelBtnDown;
+
+        // 1. Desplazamiento suave con joystick izquierdo en dirección de la mirada
+        if (Math.hypot(moveX, moveY) > 0.15) {
+          const xrCam = renderer.xr.getCamera(camera);
+          const forward = new THREE.Vector3();
+          xrCam.getWorldDirection(forward);
+          forward.y = 0;
+          if (forward.lengthSq() < 0.0001) forward.set(0, 0, -1);
+          forward.normalize();
+
+          const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+
+          const stepForward = -moveY * xrLocomotion.walkSpeed * dt;
+          const stepRight = moveX * xrLocomotion.walkSpeed * dt;
+
+          const nextX = playerRig.position.x + forward.x * stepForward + right.x * stepRight;
+          const nextZ = playerRig.position.z + forward.z * stepForward + right.z * stepRight;
+
+          // Límites suaves de la nave industrial
+          const maxX = HALL.width / 2 - 1.3;
+          const maxZ = HALL.length / 2 - 1.3;
+          let clampedX = Math.max(-maxX, Math.min(maxX, nextX));
+          let clampedZ = Math.max(-maxZ, Math.min(maxZ, nextZ));
+
+          // Evitar atravesar el virador cuando está a escala real 1:1
+          if (state.vrScaleMode === 'real') {
+            const insideMachine = (clampedX > -1.55 && clampedX < 1.55 && clampedZ > -1.65 && clampedZ < 1.10);
+            if (insideMachine) {
+              clampedX = playerRig.position.x;
+              clampedZ = playerRig.position.z;
+            }
+          }
+
+          playerRig.position.x = clampedX;
+          playerRig.position.z = clampedZ;
+        }
+
+        // 2. Giro por pasos (Snap Turn de 30°) con joystick derecho para evitar mareos
+        if (xrLocomotion.snapReady && Math.abs(turnX) > 0.65) {
+          const snapAngle = turnX > 0 ? -(Math.PI / 6) : (Math.PI / 6);
+          const xrCam = renderer.xr.getCamera(camera);
+          const headBefore = new THREE.Vector3();
+          xrCam.getWorldPosition(headBefore);
+
+          playerRig.rotation.y += snapAngle;
+          playerRig.updateMatrixWorld(true);
+
+          const headAfter = new THREE.Vector3();
+          xrCam.getWorldPosition(headAfter);
+
+          playerRig.position.x += (headBefore.x - headAfter.x);
+          playerRig.position.z += (headBefore.z - headAfter.z);
+          xrLocomotion.snapReady = false;
+        } else if (Math.abs(turnX) < 0.25) {
+          xrLocomotion.snapReady = true;
+        }
+      }
+
+      function updateXRInteraction(dt) {
+        updateXRLocomotion(dt);
+
+        const hoveredBtnSet = new Set();
+        xrHoveredInfoIds = new Set();
+
+        controllers.forEach((ctrl) => {
+          const hitBtn = getHitVRButton(ctrl);
+          if (hitBtn) {
+            hoveredBtnSet.add(hitBtn);
+            ctrl.userData.ray.material.color.setHex(0x38bdf8);
+            return;
+          }
+          const hitInfoId = getHitInfoPoint(ctrl);
+          if (hitInfoId) {
+            xrHoveredInfoIds.add(hitInfoId);
+            ctrl.userData.ray.material.color.setHex(0xf59e0b);
+          } else {
+            ctrl.userData.ray.material.color.setHex(0x0f4c81);
+          }
+        });
+
+        let needsRedraw = false;
+        vrButtons.forEach((btn) => {
+          const nowHovered = hoveredBtnSet.has(btn);
+          if (btn.userData.isHovered !== nowHovered) {
+            btn.userData.isHovered = nowHovered;
+            needsRedraw = true;
+          }
+        });
+        if (needsRedraw) refreshVRButtons();
+
+        // Manipulación espacial únicamente en modo Maqueta (en 1:1 el equipo permanece anclado)
+        if (state.vrScaleMode === 'model') {
+          if (xrGrab.active.length === 1) {
+            const c = xrGrab.active[0];
+            const currPos = getControllerWorldPos(c);
+            const deltaPos = currPos.sub(xrGrab.startCtrlPos);
+            machineRoot.position.copy(xrGrab.startMachinePos).add(deltaPos);
+            machineRoot.position.y = Math.max(0.0, Math.min(1.6, machineRoot.position.y));
+            const deltaYaw = getControllerWorldYaw(c) - xrGrab.startCtrlYaw;
+            machineRoot.rotation.y = xrGrab.startMachineRotY + deltaYaw;
+          } else if (xrGrab.active.length >= 2) {
+            const p0 = getControllerWorldPos(xrGrab.active[0]);
+            const p1 = getControllerWorldPos(xrGrab.active[1]);
+            const currDist = p0.distanceTo(p1);
+            const ratio = currDist / xrGrab.startPairDist;
+            const nextScale = Math.max(0.28, Math.min(1.15, xrGrab.startMachineScale * ratio));
+            machineRoot.scale.setScalar(nextScale);
+          }
+        }
+      }
+
+      // =======================================================================
+      // 13. GESTIÓN DE SESIÓN WEBXR (META QUEST 3) Y PANTALLA DE ENTRADA
+      // =======================================================================
+      const splashOverlay = document.getElementById('splash-overlay');
+      const splashVrBtn = document.getElementById('splash-vr-btn');
+      const splashVrText = document.getElementById('splash-vr-text');
+      const splash3dBtn = document.getElementById('splash-3d-btn');
+      const splashStatus = document.getElementById('splash-status');
+      const hudRoot = document.getElementById('hud-root');
+      const hudVrBtn = document.getElementById('hud-vr-btn');
+
+      let vrSupported = false;
+      let currentSession = null;
+
+      function hideSplashShowHUD() {
+        splashOverlay.style.opacity = '0';
+        setTimeout(() => {
+          splashOverlay.classList.add('hidden');
+          hudRoot.classList.remove('hidden');
+        }, 260);
+      }
+
+      async function enterVRSession() {
+        if (!navigator.xr) {
+          showToast('Abre este enlace desde el navegador de Meta Quest 3 para usar VR.');
+          hideSplashShowHUD();
+          return;
+        }
+        try {
+          if (currentSession) {
+            await currentSession.end();
+            return;
+          }
+          const session = await navigator.xr.requestSession('immersive-vr', {
+            optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking']
+          });
+          currentSession = session;
+          session.addEventListener('end', () => {
+            currentSession = null;
+            vrPanelGroup.visible = false;
+            playerRig.position.set(0, 0, 0);
+            playerRig.rotation.set(0, 0, 0);
+            machineRoot.position.set(0, 0, 0);
+            machineRoot.rotation.set(0, 0, 0);
+            machineRoot.scale.setScalar(1);
+            hudRoot.classList.remove('hidden');
+            resetVRPlacement();
+          });
+
+          await renderer.xr.setSession(session);
+          splashOverlay.classList.add('hidden');
+          hudRoot.classList.add('hidden');
+          vrPanelGroup.visible = true;
+          resetVRPlacement();
+        } catch (err) {
+          showToast('No se pudo iniciar la sesión VR. Puedes continuar en modo 3D.');
+          hideSplashShowHUD();
+        }
+      }
+
+      splash3dBtn.addEventListener('click', hideSplashShowHUD);
+      splashVrBtn.addEventListener('click', enterVRSession);
+      hudVrBtn.addEventListener('click', enterVRSession);
+
+      if (navigator.xr && typeof navigator.xr.isSessionSupported === 'function') {
+        navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
+          vrSupported = supported;
+          if (supported) {
+            splashStatus.textContent = 'Visor WebXR detectado y listo.';
+            hudVrBtn.classList.remove('hidden');
+          } else {
+            splashVrText.textContent = 'Entrar en VR (desde Meta Quest 3)';
+            splashStatus.textContent = 'Modo 3D listo. Abre esta URL en Meta Quest 3 para VR.';
+          }
+        }).catch(() => {
+          splashStatus.textContent = 'Modo 3D listo para pantalla.';
+        });
+      } else {
+        splashStatus.textContent = 'Modo 3D listo. Para VR, abre este enlace en Meta Quest 3.';
+      }
+
+      // =======================================================================
+      // 14. BUCLE DE SIMULACIÓN CINEMÁTICA Y ANIMACIÓN DE FICHAS
+      // =======================================================================
+      const clock = new THREE.Clock();
+      let weldTimer = 0;
+      let focusBlend = 0;
+      const tmpAnchorWorld = new THREE.Vector3();
+      const tmpAnchorInMachine = new THREE.Vector3();
+
+      function updateInfoPointsAnimation(dt, nowSec) {
+        const guidedIds = GUIDE_ORDER[state.guideStep];
+        let anyCardOpen = false;
+
+        infoPoints.forEach((pt, idx) => {
+          const hoveredNow = renderer.xr.isPresenting
+            ? xrHoveredInfoIds.has(pt.id)
+            : screenHoveredInfoId === pt.id;
+
+          if (hoveredNow) {
+            pt.graceTimer = 0.45; // Margen anti-parpadeo al apartar el haz
+          } else if (pt.graceTimer > 0) {
+            pt.graceTimer = Math.max(0, pt.graceTimer - dt);
+          }
+
+          const isGuided = guidedIds.includes(pt.id);
+          const shouldOpen = hoveredNow || pt.graceTimer > 0 || pt.isPinned || isGuided;
+          const target = shouldOpen ? 1 : 0;
+          pt.openProgress += (target - pt.openProgress) * Math.min(1, dt * 11);
+
+          // Si el punto gira con la virola, mantener su ficha siempre abierta hacia arriba
+          if (pt.uprightInMachine) {
+            pt.anchorRoot.getWorldPosition(tmpAnchorWorld);
+            tmpAnchorInMachine.copy(tmpAnchorWorld);
+            machineRoot.worldToLocal(tmpAnchorInMachine);
+
+            const cx = tmpAnchorInMachine.x + pt.cardOffset.x;
+            const cy = Math.max(topShellY + 0.16, tmpAnchorInMachine.y + pt.cardOffset.y);
+            const cz = tmpAnchorInMachine.z + pt.cardOffset.z;
+            pt.cardSprite.position.set(cx, cy, cz);
+
+            const posAttr = pt.guideLine.geometry.attributes.position;
+            posAttr.setXYZ(0, tmpAnchorInMachine.x, tmpAnchorInMachine.y, tmpAnchorInMachine.z);
+            posAttr.setXYZ(1, cx, cy - 0.14, cz);
+            posAttr.needsUpdate = true;
+          }
+
+          if (pt.openProgress > 0.02) {
+            anyCardOpen = true;
+            pt.cardSprite.visible = true;
+            pt.guideLine.visible = true;
+            pt.cardSprite.scale.set(0.92 * pt.openProgress, 0.36 * pt.openProgress, 1);
+            pt.cardSprite.material.opacity = pt.openProgress;
+            pt.guideLine.material.opacity = 0.85 * pt.openProgress;
+          } else {
+            pt.cardSprite.visible = false;
+            pt.guideLine.visible = false;
+          }
+
+          // Pulso sutil en el marcador recogido
+          const pulseSpeed = isGuided ? 5.2 : 2.6;
+          const baseScale = (hoveredNow || isGuided) ? 0.19 : 0.15;
+          const pulse = 1 + 0.09 * Math.sin(nowSec * pulseSpeed + idx * 1.3);
+          pt.markerSprite.scale.set(baseScale * pulse, baseScale * pulse, 1);
+        });
+
+        // Resaltado sutil de costuras y visibilidad de la cota 3D de diámetro
+        const longActive = guidedIds.includes('longitudinal_a') || infoPoints.some(
+          (p) => (p.id === 'longitudinal_a' || p.id === 'longitudinal_b') && p.openProgress > 0.25
+        );
+        const circActive = guidedIds.includes('circunferencial') || infoPoints.some(
+          (p) => p.id === 'circunferencial' && p.openProgress > 0.25
+        );
+        const towerActive = infoPoints.some(
+          (p) => p.id === 'torre_eolica' && p.openProgress > 0.15
+        );
+
+        matLongSeam.emissiveIntensity = longActive ? (0.48 + 0.2 * Math.sin(nowSec * 5)) : 0.16;
+        matWeldBead.emissiveIntensity = circActive ? (0.58 + 0.2 * Math.sin(nowSec * 5)) : 0.28;
+        dimGroup.visible = towerActive;
+
+        // Modo Enfoque / Pizarra: atenúa suavemente fondo y luz al abrir fichas
+        const targetFocus = (state.focusMode && anyCardOpen) ? 1 : 0;
+        focusBlend += (targetFocus - focusBlend) * Math.min(1, dt * 6);
+        scene.background.copy(bgLightColor).lerp(bgFocusColor, focusBlend);
+        scene.fog.color.copy(scene.background);
+        hemiLight.intensity = 1.05 - 0.32 * focusBlend;
+        keyLight.intensity = 1.55 - 0.38 * focusBlend;
+      }
+
+      renderer.setAnimationLoop(() => {
+        const dt = Math.min(clock.getDelta(), 0.05);
+        const nowSec = performance.now() * 0.001;
+
+        if (renderer.xr.isPresenting) {
+          updateXRInteraction(dt);
+        } else {
+          // Paseo opcional en pantalla con teclas WASD / Flechas
+          let fMove = 0;
+          let rMove = 0;
+          if (keysPressed['KeyW'] || keysPressed['ArrowUp']) fMove += 1;
+          if (keysPressed['KeyS'] || keysPressed['ArrowDown']) fMove -= 1;
+          if (keysPressed['KeyD'] || keysPressed['ArrowRight']) rMove += 1;
+          if (keysPressed['KeyA'] || keysPressed['ArrowLeft']) rMove -= 1;
+
+          if (fMove !== 0 || rMove !== 0) {
+            const forward = new THREE.Vector3();
+            camera.getWorldDirection(forward);
+            forward.y = 0;
+            forward.normalize();
+            const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+            const speed = 3.2 * dt;
+            const dx = (forward.x * fMove + right.x * rMove) * speed;
+            const dz = (forward.z * fMove + right.z * rMove) * speed;
+
+            const maxX = HALL.width / 2 - 2.0;
+            const maxZ = HALL.length / 2 - 2.0;
+            orbit.target.x = Math.max(-maxX, Math.min(maxX, orbit.target.x + dx));
+            orbit.target.z = Math.max(-maxZ, Math.min(maxZ, orbit.target.z + dz));
+            applyOrbitToCamera();
+          }
+        }
+
+        updateInfoPointsAnimation(dt, nowSec);
+
+        if (state.isRunning) {
+          // Cinemática sincronizada por fricción: ω_virola = -ω_rodillo * (R_rodillo / R_virola)
+          const omegaRoller = state.direction * (state.rollerRPM * Math.PI * 2) / 60;
+          const dThetaRoller = omegaRoller * dt;
+          const dThetaShell = -dThetaRoller * (R_roller / R_shell);
+
+          for (let i = 0; i < rollerGroups.length; i++) {
+            rollerGroups[i].rotation.x += dThetaRoller;
+          }
+          shellGroup.rotation.x += dThetaShell;
+
+          // Avance progresivo del cordón circunferencial hasta completar 360°
+          if (state.weldArcAngle < Math.PI * 2) {
+            state.weldArcAngle = Math.min(Math.PI * 2, state.weldArcAngle + Math.abs(dThetaShell));
+            weldTimer += dt;
+            if (weldTimer > 0.09) {
+              weldTimer = 0;
+              updateWeldBead();
+            }
+          }
+
+          // Parpadeo cálido y controlado del arco sumergido bajo el fundente
+          const flicker = 0.85 + 0.25 * Math.sin(nowSec * 38) * Math.cos(nowSec * 23);
+          arcGlow.visible = true;
+          arcGlowMat.opacity = Math.min(0.92, 0.65 * flicker);
+          arcLight.intensity = 1.65 * flicker;
+        } else {
+          arcGlow.visible = false;
+          arcLight.intensity = 0;
+        }
+
+        renderer.render(scene, camera);
+      });
+
+      // Ajuste responsive al redimensionar la ventana
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+    })();
+  </script>
+</body>
+</html>
