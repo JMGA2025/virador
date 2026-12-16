@@ -111,6 +111,13 @@
     </div>
   </div>
 
+  <!-- Alerta PRL automática al abandonar el pasillo de seguridad e invadir zonas de riesgo -->
+  <div id="prl-banner" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-30 hidden max-w-[92vw] pointer-events-none">
+    <div class="rounded-2xl px-4 py-2.5 bg-red-950/90 border-2 border-red-500 shadow-2xl text-center backdrop-blur-md">
+      <span id="prl-alert-text" class="text-xs sm:text-sm font-extrabold text-red-200"></span>
+    </div>
+  </div>
+
   <!-- HUD inferior de controles esenciales (modo pantalla) -->
   <div id="hud-bottom" class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 hidden max-w-[96vw] pointer-events-auto">
     <div class="glass-panel rounded-2xl p-2 flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 shadow-2xl">
@@ -908,15 +915,33 @@
         function createInfoCardTexture(title, lines, accentColor) {
           const canvas = document.createElement('canvas');
           canvas.width = 720;
-          canvas.height = 290;
+          canvas.height = 330;
           const ctx = canvas.getContext('2d');
+          ctx.clearRect(0, 0, 720, 330);
 
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+          // Cuerpo del bocadillo
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.95)';
           drawRoundRect(ctx, 10, 10, 700, 270, 24);
           ctx.fill();
           ctx.lineWidth = 6;
           ctx.strokeStyle = accentColor;
           ctx.stroke();
+
+          // Pico inferior del bocadillo apuntando hacia el marcador/flecha
+          ctx.beginPath();
+          ctx.moveTo(332, 277);
+          ctx.lineTo(360, 322);
+          ctx.lineTo(388, 277);
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.96)';
+          ctx.fill();
+          ctx.lineWidth = 6;
+          ctx.strokeStyle = accentColor;
+          ctx.stroke();
+
+          // Cubrir la línea interior donde nace el pico
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.96)';
+          ctx.fillRect(336, 270, 48, 12);
 
           ctx.fillStyle = accentColor;
           drawRoundRect(ctx, 26, 26, 668, 56, 12);
@@ -964,6 +989,10 @@
         let pedestalPanelAnchor = null;
         let turbineRotor = null;
         let modelActiveSeamMat = null;
+        let craneGroup = null;
+        let craneHazardRing = null;
+        let craneHazardMat = null;
+        let vrPrlWarningSprite = null;
 
         // =====================================================================
         // 6. GEOMETRÍAS ESPECIALES: BISEL EN DOBLE U (TULIPA)
@@ -971,25 +1000,16 @@
         function createDoubleUVirolaGeometry(radius, thickness, length) {
           const rOut = radius;
           const rIn = radius - thickness;
-          const rMid = radius - thickness * 0.5;
           const halfL = length / 2;
-          const bevelDepth = 0.055;
-          const rootLand = 0.006;
+          const bevelDepth = 0.085;
 
+          // Cuerpo cilíndrico laminado (los extremos biselados en tulipa van con material mecanizado aparte)
           const pts = [
-            new THREE.Vector2(rIn, -halfL),
-            new THREE.Vector2(rIn + thickness * 0.18, -halfL + bevelDepth * 0.45),
-            new THREE.Vector2(rMid - rootLand, -halfL + bevelDepth),
-            new THREE.Vector2(rMid + rootLand, -halfL + bevelDepth),
-            new THREE.Vector2(rOut - thickness * 0.18, -halfL + bevelDepth * 0.45),
-            new THREE.Vector2(rOut, -halfL),
-            new THREE.Vector2(rOut, halfL),
-            new THREE.Vector2(rOut - thickness * 0.18, halfL - bevelDepth * 0.45),
-            new THREE.Vector2(rMid + rootLand, halfL - bevelDepth),
-            new THREE.Vector2(rMid - rootLand, halfL - bevelDepth),
-            new THREE.Vector2(rIn + thickness * 0.18, halfL - bevelDepth * 0.45),
-            new THREE.Vector2(rIn, halfL),
-            new THREE.Vector2(rIn, -halfL)
+            new THREE.Vector2(rIn, -halfL + bevelDepth),
+            new THREE.Vector2(rOut, -halfL + bevelDepth),
+            new THREE.Vector2(rOut, halfL - bevelDepth),
+            new THREE.Vector2(rIn, halfL - bevelDepth),
+            new THREE.Vector2(rIn, -halfL + bevelDepth)
           ];
 
           const geo = new THREE.LatheGeometry(pts, 56);
@@ -998,34 +1018,51 @@
           return geo;
         }
 
+        // Perfil real mecanizado en doble U (tulipa) con curvas cóncavas y talón central marcado
+        function createDoubleUBevelEndGeometry(radius, thickness, xEdge, dirSign) {
+          const rOut = radius;
+          const rIn = radius - thickness;
+          const rMid = radius - thickness * 0.5;
+          const bevelDepth = 0.088;
+          const rootLand = thickness * 0.11;
+          // dirSign = +1 para extremo +X, -1 para extremo -X
+          const yOuter = xEdge;
+          const yInner = xEdge - dirSign * bevelDepth;
+
+          // Puntos de la sección cóncava en doble U (tulipa) + cara de cierre trasera
+          const profile = [
+            new THREE.Vector2(rOut, yInner),
+            new THREE.Vector2(rOut - thickness * 0.06, yInner + dirSign * bevelDepth * 0.25),
+            new THREE.Vector2(rOut - thickness * 0.20, yInner + dirSign * bevelDepth * 0.58),
+            new THREE.Vector2(rMid + rootLand * 1.45, yInner + dirSign * bevelDepth * 0.88),
+            new THREE.Vector2(rMid + rootLand, yOuter),
+            new THREE.Vector2(rMid - rootLand, yOuter),
+            new THREE.Vector2(rMid - rootLand * 1.45, yInner + dirSign * bevelDepth * 0.88),
+            new THREE.Vector2(rIn + thickness * 0.20, yInner + dirSign * bevelDepth * 0.58),
+            new THREE.Vector2(rIn + thickness * 0.06, yInner + dirSign * bevelDepth * 0.25),
+            new THREE.Vector2(rIn, yInner)
+          ];
+
+          const pts = dirSign > 0 ? profile : profile.slice().reverse();
+          const geo = new THREE.LatheGeometry(pts, 56);
+          geo.rotateZ(-Math.PI / 2);
+          geo.computeVertexNormals();
+          return geo;
+        }
+
         function createDoubleUConicalVirolaGeometry(rBig, rSmall, thickness, length) {
           const halfL = length / 2;
-          const bevelDepth = 0.055;
-          const rootLand = 0.006;
-
-          // Extremo pequeño en y = -halfL (tras rotar -PI/2 en Z queda en -X), extremo grande en +X
-          const r1Out = rSmall;
-          const r1In = rSmall - thickness;
-          const r1Mid = rSmall - thickness * 0.5;
-
-          const r2Out = rBig;
-          const r2In = rBig - thickness;
-          const r2Mid = rBig - thickness * 0.5;
+          const bevelDepth = 0.085;
+          const frac = bevelDepth / length;
+          const rStartOut = THREE.MathUtils.lerp(rSmall, rBig, frac);
+          const rEndOut = THREE.MathUtils.lerp(rSmall, rBig, 1 - frac);
 
           const pts = [
-            new THREE.Vector2(r1In, -halfL),
-            new THREE.Vector2(r1In + thickness * 0.18, -halfL + bevelDepth * 0.45),
-            new THREE.Vector2(r1Mid - rootLand, -halfL + bevelDepth),
-            new THREE.Vector2(r1Mid + rootLand, -halfL + bevelDepth),
-            new THREE.Vector2(r1Out - thickness * 0.18, -halfL + bevelDepth * 0.45),
-            new THREE.Vector2(r1Out, -halfL),
-            new THREE.Vector2(r2Out, halfL),
-            new THREE.Vector2(r2Out - thickness * 0.18, halfL - bevelDepth * 0.45),
-            new THREE.Vector2(r2Mid + rootLand, halfL - bevelDepth),
-            new THREE.Vector2(r2Mid - rootLand, halfL - bevelDepth),
-            new THREE.Vector2(r2In + thickness * 0.18, halfL - bevelDepth * 0.45),
-            new THREE.Vector2(r2In, halfL),
-            new THREE.Vector2(r1In, -halfL)
+            new THREE.Vector2(rStartOut - thickness, -halfL + bevelDepth),
+            new THREE.Vector2(rStartOut, -halfL + bevelDepth),
+            new THREE.Vector2(rEndOut, halfL - bevelDepth),
+            new THREE.Vector2(rEndOut - thickness, halfL - bevelDepth),
+            new THREE.Vector2(rStartOut - thickness, -halfL + bevelDepth)
           ];
 
           const geo = new THREE.LatheGeometry(pts, 56);
@@ -1163,13 +1200,13 @@
             upper.rotation.y = wd.ry;
             hallGroup.add(upper);
 
-            const trim = new THREE.Mesh(new THREE.BoxGeometry(wd.w, 0.16, 0.16), matSteelBeam);
+            const trim = new THREE.Mesh(new THREE.BoxGeometry(wd.w, 0.14, 0.14), matSteelBeam);
             trim.position.set(wd.x, dadoH, wd.z);
             trim.rotation.y = wd.ry;
             hallGroup.add(trim);
           });
 
-          // Cubierta, lucernarios, pórticos y campanas LED
+          // Cubierta industrial, pórticos metálicos, campanas LED y vigas carril del puente grúa
           const roof = new THREE.Mesh(
             new THREE.PlaneGeometry(HALL.width, HALL.depth),
             new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85, side: THREE.DoubleSide })
@@ -1178,48 +1215,38 @@
           roof.position.y = HALL.height;
           hallGroup.add(roof);
 
-          const matSkylight = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
-          const matLedLamp = new THREE.MeshBasicMaterial({ color: 0xfffbeb });
-          for (let z = -18; z <= 18; z += 9) {
-            // Pilares laterales
+          const matLampGlow = new THREE.MeshBasicMaterial({ color: 0xfefce8 });
+          for (let z = -20; z <= 20; z += 8) {
             [-HALL.width / 2 + 0.35, HALL.width / 2 - 0.35].forEach((px) => {
-              const col = new THREE.Mesh(new THREE.BoxGeometry(0.45, HALL.height, 0.45), matSteelBeam);
+              const col = new THREE.Mesh(new THREE.BoxGeometry(0.55, HALL.height, 0.55), matSteelBeam);
               col.position.set(px, HALL.height / 2, z);
               hallGroup.add(col);
             });
-            // Jácena superior
-            const beam = new THREE.Mesh(new THREE.BoxGeometry(HALL.width, 0.65, 0.32), matSteelBeam);
-            beam.position.set(0, HALL.height - 0.35, z);
-            hallGroup.add(beam);
+            const truss = new THREE.Mesh(new THREE.BoxGeometry(HALL.width - 0.6, 0.52, 0.32), matSteelBeam);
+            truss.position.set(0, HALL.height - 0.35, z);
+            hallGroup.add(truss);
 
-            // Lucernarios
-            [-8.5, 8.5].forEach((sx) => {
-              const sky = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 2.2), matSkylight);
-              sky.rotation.x = Math.PI / 2;
-              sky.position.set(sx, HALL.height - 0.04, z + 4.5);
-              hallGroup.add(sky);
-
-              // Campanas LED industriales
-              const lampBody = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.42, 0.28, 12), matDarkSteel);
-              lampBody.position.set(sx, HALL.height - 1.15, z);
+            [-10, 0, 10].forEach((lx) => {
+              const lampBody = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 0.24, 16), matDarkSteel);
+              lampBody.position.set(lx, HALL.height - 0.82, z);
               hallGroup.add(lampBody);
-              const lampGlow = new THREE.Mesh(new THREE.CircleGeometry(0.38, 12), matLedLamp);
-              lampGlow.rotation.x = Math.PI / 2;
-              lampGlow.position.set(sx, HALL.height - 1.30, z);
-              hallGroup.add(lampGlow);
+              const lampLens = new THREE.Mesh(new THREE.CircleGeometry(0.36, 16), matLampGlow);
+              lampLens.rotation.x = Math.PI / 2;
+              lampLens.position.set(lx, HALL.height - 0.95, z);
+              hallGroup.add(lampLens);
             });
           }
 
-          // Vigas carril y Puente Grúa amarillo 50 t
-          [-HALL.width / 2 + 0.95, HALL.width / 2 - 0.95].forEach((rx) => {
-            const rail = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.72, HALL.depth), matSteelBeam);
-            rail.position.set(rx, 9.2, 0);
-            hallGroup.add(rail);
+          [-HALL.width / 2 + 0.85, HALL.width / 2 - 0.85].forEach((rx) => {
+            const railBeam = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.65, HALL.depth - 1.2), matCraneYellow);
+            railBeam.position.set(rx, 9.35, 0);
+            hallGroup.add(railBeam);
           });
 
-          const craneGroup = new THREE.Group();
-          craneGroup.position.set(0, 9.95, -5.2);
-          hallGroup.add(craneGroup);
+          const craneGroupLocal = new THREE.Group();
+          craneGroupLocal.position.set(0, 9.95, -5.2);
+          hallGroup.add(craneGroupLocal);
+          craneGroup = craneGroupLocal;
 
           [-0.65, 0.65].forEach((gz) => {
             const girder = new THREE.Mesh(new THREE.BoxGeometry(HALL.width - 1.6, 0.88, 0.46), matCraneYellow);
@@ -1237,28 +1264,88 @@
           craneBanner.position.set(0, 0, 0.90);
           craneGroup.add(craneBanner);
 
-          // Cables, polipasto y gancho del puente grúa a altura segura
+          // Polipasto en zona de tránsito norte/este (fuera de pasillos peatonales) con carga suspendida PRL
+          const hoistRig = new THREE.Group();
+          hoistRig.position.set(3.4, 0, 0);
+          craneGroup.add(hoistRig);
+
+          const hoistCar = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.65, 1.55), matDarkSteel);
+          hoistCar.position.set(0, 0.58, 0);
+          hoistRig.add(hoistCar);
+
           [-0.24, 0.24].forEach((cx) => {
             const cable = new THREE.Mesh(
-              new THREE.CylinderGeometry(0.018, 0.018, 2.35, 8),
+              new THREE.CylinderGeometry(0.022, 0.022, 3.35, 8),
               matDarkSteel
             );
-            cable.position.set(cx, -1.18, 0);
-            craneGroup.add(cable);
+            cable.position.set(cx, -1.68, 0);
+            hoistRig.add(cable);
           });
           const hookBlock = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.56, 0.34), matCraneYellow);
-          hookBlock.position.set(0, -2.42, 0);
-          craneGroup.add(hookBlock);
+          hookBlock.position.set(0, -3.42, 0);
+          hoistRig.add(hookBlock);
           const hookShank = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.24, 12), matDarkSteel);
-          hookShank.position.set(0, -2.80, 0);
-          craneGroup.add(hookShank);
+          hookShank.position.set(0, -3.80, 0);
+          hoistRig.add(hookShank);
           const hookCurve = new THREE.Mesh(
             new THREE.TorusGeometry(0.16, 0.042, 10, 20, Math.PI * 1.35),
             matDarkSteel
           );
-          hookCurve.position.set(0, -3.02, 0);
+          hookCurve.position.set(0, -4.02, 0);
           hookCurve.rotation.z = Math.PI * 0.85;
-          craneGroup.add(hookCurve);
+          hoistRig.add(hookCurve);
+
+          // Baliza roja de advertencia de puente grúa en movimiento
+          const craneBeaconMat = new THREE.MeshStandardMaterial({
+            color: 0xef4444,
+            emissive: 0xef4444,
+            emissiveIntensity: 1.0,
+            roughness: 0.2
+          });
+          const craneBeacon = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.24, 16), craneBeaconMat);
+          craneBeacon.position.set(0, -0.58, 0.78);
+          hoistRig.add(craneBeacon);
+          safetyBeaconMats.push(craneBeaconMat);
+
+          // Carga suspendida real (virola colgada con eslingas) para concienciar sobre riesgo PRL
+          const slingMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.65 });
+          [-1.05, 1.05].forEach((sx) => {
+            const sling = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 2.25, 8), slingMat);
+            sling.position.set(sx * 0.52, -4.92, 0);
+            sling.rotation.z = sx > 0 ? 0.48 : -0.48;
+            hoistRig.add(sling);
+          });
+          const suspendedLoad = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.88, 0.88, 2.35, 32, 1, true),
+            matVirolaSteel
+          );
+          suspendedLoad.rotation.z = Math.PI / 2;
+          suspendedLoad.position.set(0, -5.85, 0);
+          suspendedLoad.castShadow = true;
+          hoistRig.add(suspendedLoad);
+
+          // Proyección roja pulsante en el suelo bajo la carga suspendida (zona prohibida PRL)
+          craneHazardMat = new THREE.MeshBasicMaterial({
+            color: 0xef4444,
+            transparent: true,
+            opacity: 0.42,
+            side: THREE.DoubleSide
+          });
+          craneHazardRing = new THREE.Group();
+          craneHazardRing.position.set(3.4, 0.022, -5.2);
+          hallGroup.add(craneHazardRing);
+
+          const hazardDisc = new THREE.Mesh(new THREE.CircleGeometry(2.15, 36), craneHazardMat);
+          hazardDisc.rotation.x = -Math.PI / 2;
+          craneHazardRing.add(hazardDisc);
+
+          const hazardBorder = new THREE.Mesh(
+            new THREE.RingGeometry(2.02, 2.24, 36),
+            new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide })
+          );
+          hazardBorder.rotation.x = -Math.PI / 2;
+          hazardBorder.position.y = 0.004;
+          craneHazardRing.add(hazardBorder);
 
           // Portón industrial de salida + Identidad CIFP Cerdeño + Extintor
           const doorX = -2.4;
@@ -1337,7 +1424,11 @@
           storageGroup.position.copy(storageZoneCenter);
           hallGroup.add(storageGroup);
 
-          const bevelVirolaGeo = createDoubleUVirolaGeometry(SHELL.radius, SHELL.wallThickness, 3.05);
+          const storageWallT = 0.095; // Espesor visual reforzado para apreciar nítidamente la tulipa
+          const storageLen = 3.05;
+          const bevelVirolaGeo = createDoubleUVirolaGeometry(SHELL.radius, storageWallT, storageLen);
+          const bevelCapPosX = createDoubleUBevelEndGeometry(SHELL.radius, storageWallT, storageLen / 2, 1);
+          const bevelCapNegX = createDoubleUBevelEndGeometry(SHELL.radius, storageWallT, -storageLen / 2, -1);
           const storedSpecs = [
             { code: 'V3', sub: 'Bisel doble U · Ø 3,30 m', z: 4.4 },
             { code: 'V4', sub: 'Chapa S355 · e = 60 mm', z: 0.0 },
@@ -1365,14 +1456,23 @@
             vMesh.receiveShadow = true;
             vGroup.add(vMesh);
 
-            [-1.515, 1.515].forEach((ex) => {
-              const bevelRing = new THREE.Mesh(
-                new THREE.TorusGeometry(SHELL.radius - SHELL.wallThickness * 0.5, SHELL.wallThickness * 0.52, 12, 48),
-                matMachinedBevel
+            // Extremos mecanizados con perfil cóncavo real en doble U (tulipa) y talón central
+            const capRight = new THREE.Mesh(bevelCapPosX, matMachinedBevel);
+            capRight.position.y = SHELL.radius + 0.16;
+            vGroup.add(capRight);
+            const capLeft = new THREE.Mesh(bevelCapNegX, matMachinedBevel);
+            capLeft.position.y = SHELL.radius + 0.16;
+            vGroup.add(capLeft);
+
+            // Línea de contraste en el talón central (root face) para distinguir la doble U a simple vista
+            [-storageLen / 2, storageLen / 2].forEach((ex) => {
+              const rootRing = new THREE.Mesh(
+                new THREE.TorusGeometry(SHELL.radius - storageWallT * 0.5, 0.008, 8, 48),
+                matMotorYellow
               );
-              bevelRing.rotation.y = Math.PI / 2;
-              bevelRing.position.set(ex, SHELL.radius + 0.16, 0);
-              vGroup.add(bevelRing);
+              rootRing.rotation.y = Math.PI / 2;
+              rootRing.position.set(ex, SHELL.radius + 0.16, 0);
+              vGroup.add(rootRing);
             });
 
             const labelMesh = new THREE.Mesh(
@@ -1383,6 +1483,42 @@
             labelMesh.rotation.y = Math.PI / 2;
             vGroup.add(labelMesh);
           });
+
+          // Probeta didáctica de sección de junta en doble U (tulipa) ampliada junto a V3
+          const sampleGroup = new THREE.Group();
+          sampleGroup.position.set(2.25, 0, 5.75);
+          sampleGroup.rotation.y = 0.55;
+          storageGroup.add(sampleGroup);
+
+          const sampleStand = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.92, 0.44), matPedestal);
+          sampleStand.position.y = 0.46;
+          sampleStand.castShadow = true;
+          sampleGroup.add(sampleStand);
+
+          // Dos medias chapas enfrentadas mostrando la cavidad real en doble U (tulipa)
+          [-1, 1].forEach((side) => {
+            const sh = new THREE.Shape();
+            const d = side;
+            sh.moveTo(d * 0.28, -0.11);
+            sh.lineTo(d * 0.085, -0.11);
+            sh.quadraticCurveTo(d * 0.032, -0.055, d * 0.012, -0.014);
+            sh.lineTo(d * 0.012, 0.014);
+            sh.quadraticCurveTo(d * 0.032, 0.055, d * 0.085, 0.11);
+            sh.lineTo(d * 0.28, 0.11);
+            sh.closePath();
+            const partGeo = new THREE.ExtrudeGeometry(sh, { depth: 0.24, bevelEnabled: false });
+            partGeo.translate(0, 0, -0.12);
+            const partMesh = new THREE.Mesh(partGeo, matMachinedBevel);
+            partMesh.position.set(0, 1.07, 0);
+            partMesh.castShadow = true;
+            sampleGroup.add(partMesh);
+          });
+          const samplePlaque = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.64, 0.30),
+            new THREE.MeshBasicMaterial({ map: createVirolaLabelTexture('DOBLE U', 'Sección junta tulipa', 'DETALLE BISEL'), transparent: true })
+          );
+          samplePlaque.position.set(0, 0.56, 0.23);
+          sampleGroup.add(samplePlaque);
 
           // Carro portátil de Control de Calidad END · Ultrasonidos (UT) junto a V3
           const utGroup = new THREE.Group();
@@ -1430,38 +1566,52 @@
           coneGroup.position.set(0, 0, 9.0);
           storageGroup.add(coneGroup);
 
-          const chockConfigs = [
-            { x: 1.0, z: -1.06, h: 0.56 },
-            { x: 1.0, z: 1.06, h: 0.56 },
-            { x: -1.0, z: -0.74, h: 0.98 },
-            { x: -1.0, z: 0.74, h: 0.98 }
-          ];
-          chockConfigs.forEach((c) => {
-            const chock = new THREE.Mesh(new THREE.BoxGeometry(0.46, c.h, 0.52), matTimber);
-            chock.position.set(c.x, c.h / 2, c.z);
-            chock.castShadow = true;
-            chock.receiveShadow = true;
-            coneGroup.add(chock);
+          // Tacos de madera nivelados para compensar la conicidad de V6
+          [-1.08, 1.08].forEach((cz) => {
+            const chockBig = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.38, 0.54), matTimber);
+            chockBig.position.set(0.95, 0.19, cz);
+            chockBig.castShadow = true;
+            coneGroup.add(chockBig);
+
+            const chockSmall = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.96, 0.54), matTimber);
+            chockSmall.position.set(-0.95, 0.48, cz * 0.72);
+            chockSmall.castShadow = true;
+            coneGroup.add(chockSmall);
           });
 
-          const coneGeo = createDoubleUConicalVirolaGeometry(coneR1, coneR2, SHELL.wallThickness, coneLen);
+          const coneGeo = createDoubleUConicalVirolaGeometry(coneR1, coneR2, storageWallT, coneLen);
           const coneMesh = new THREE.Mesh(coneGeo, matVirolaSteel);
           coneMesh.position.y = coneAxisY;
           coneMesh.castShadow = true;
           coneMesh.receiveShadow = true;
           coneGroup.add(coneMesh);
 
+          // Extremos biselados en doble U (tulipa) en ambos diámetros de la virola troncocónica
+          const coneCapBig = new THREE.Mesh(
+            createDoubleUBevelEndGeometry(coneR1, storageWallT, coneLen / 2, 1),
+            matMachinedBevel
+          );
+          coneCapBig.position.y = coneAxisY;
+          coneGroup.add(coneCapBig);
+
+          const coneCapSmall = new THREE.Mesh(
+            createDoubleUBevelEndGeometry(coneR2, storageWallT, -coneLen / 2, -1),
+            matMachinedBevel
+          );
+          coneCapSmall.position.y = coneAxisY;
+          coneGroup.add(coneCapSmall);
+
           [
-            { x: coneLen / 2 - 0.015, r: coneR1 - SHELL.wallThickness * 0.5 },
-            { x: -coneLen / 2 + 0.015, r: coneR2 - SHELL.wallThickness * 0.5 }
+            { x: coneLen / 2, r: coneR1 - storageWallT * 0.5 },
+            { x: -coneLen / 2, r: coneR2 - storageWallT * 0.5 }
           ].forEach((end) => {
-            const ring = new THREE.Mesh(
-              new THREE.TorusGeometry(end.r, SHELL.wallThickness * 0.52, 12, 48),
-              matMachinedBevel
+            const rootRing = new THREE.Mesh(
+              new THREE.TorusGeometry(end.r, 0.008, 8, 48),
+              matMotorYellow
             );
-            ring.rotation.y = Math.PI / 2;
-            ring.position.set(end.x, coneAxisY, 0);
-            coneGroup.add(ring);
+            rootRing.rotation.y = Math.PI / 2;
+            rootRing.position.set(end.x, coneAxisY, 0);
+            coneGroup.add(rootRing);
           });
 
           const coneLabel = new THREE.Mesh(
@@ -2190,6 +2340,37 @@
           markerSprite.renderOrder = 20;
           anchor.add(markerSprite);
 
+          // Flecha 3D inequívoca desde el marcador hasta el punto exacto de la costura
+          if (cfg.arrowTargetLocal) {
+            const targetVec = cfg.arrowTargetLocal.clone().sub(cfg.localPos);
+            const dist = targetVec.length();
+            if (dist > 0.05) {
+              const dir = targetVec.clone().normalize();
+              const arrowColor = new THREE.Color(cfg.accentColor);
+              const arrowMat = new THREE.MeshBasicMaterial({ color: arrowColor });
+              const tipLen = Math.min(0.18, dist * 0.42);
+              const shaftLen = Math.max(0.04, dist - tipLen);
+
+              const arrowGroup = new THREE.Group();
+              const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+              arrowGroup.quaternion.copy(quat);
+
+              const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, shaftLen, 10), arrowMat);
+              shaft.position.y = shaftLen / 2;
+              arrowGroup.add(shaft);
+
+              const tip = new THREE.Mesh(new THREE.ConeGeometry(0.052, tipLen, 12), arrowMat);
+              tip.position.y = shaftLen + tipLen / 2;
+              arrowGroup.add(tip);
+
+              const dot = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+              dot.position.y = dist;
+              arrowGroup.add(dot);
+
+              anchor.add(arrowGroup);
+            }
+          }
+
           // Esfera invisible para detección cómoda con rayo VR y ratón
           const hitMesh = new THREE.Mesh(
             new THREE.SphereGeometry(0.42, 12, 12),
@@ -2199,10 +2380,10 @@
           anchor.add(hitMesh);
           infoHitTargets.push(hitMesh);
 
-          // Ficha desplegable (recogida por defecto)
+          // Ficha desplegable en formato bocadillo (recogida por defecto)
           const cardTex = createInfoCardTexture(cfg.title, cfg.lines, cfg.accentColor);
           const cardSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: cardTex, transparent: true, opacity: 0, depthTest: false }));
-          cardSprite.scale.set(2.55, 1.03, 1);
+          cardSprite.scale.set(2.55, 1.17, 1);
           cardSprite.visible = false;
           cardSprite.renderOrder = 25;
 
@@ -2241,7 +2422,8 @@
           ],
           accentColor: '#f59e0b',
           parentObj: virolaGroup,
-          localPos: new THREE.Vector3(-SHELL.length * 0.25, 0, SHELL.radius + 0.14),
+          localPos: new THREE.Vector3(-SHELL.length * 0.25, 0, SHELL.radius + 0.62),
+          arrowTargetLocal: new THREE.Vector3(-SHELL.length * 0.25, 0, SHELL.radius + 0.02),
           cardOffsetY: 1.05,
           step: 1,
           worldUpright: true
@@ -2258,7 +2440,8 @@
           ],
           accentColor: '#f59e0b',
           parentObj: virolaGroup,
-          localPos: new THREE.Vector3(SHELL.length * 0.25, 0, -(SHELL.radius + 0.14)),
+          localPos: new THREE.Vector3(SHELL.length * 0.25, 0, -(SHELL.radius + 0.62)),
+          arrowTargetLocal: new THREE.Vector3(SHELL.length * 0.25, 0, -(SHELL.radius + 0.02)),
           cardOffsetY: 1.05,
           step: 1,
           worldUpright: true
@@ -2275,7 +2458,8 @@
           ],
           accentColor: '#38bdf8',
           parentObj: machineRoot,
-          localPos: new THREE.Vector3(0, shellCenterY + SHELL.radius + 0.45, 0.72),
+          localPos: new THREE.Vector3(0.45, shellCenterY + SHELL.radius + 0.68, 0.82),
+          arrowTargetLocal: new THREE.Vector3(0, shellCenterY + SHELL.radius + 0.04, 0.04),
           cardOffsetY: 1.05,
           step: 2
         });
@@ -2568,6 +2752,35 @@
         }
 
         buildVRPanel();
+
+        // Aviso PRL flotante pegado al campo visual del visor VR cuando se invade una zona peligrosa
+        const vrPrlCanvas = document.createElement('canvas');
+        vrPrlCanvas.width = 768;
+        vrPrlCanvas.height = 170;
+        const vrPrlCtx = vrPrlCanvas.getContext('2d');
+        vrPrlCtx.fillStyle = 'rgba(127, 29, 29, 0.94)';
+        drawRoundRect(vrPrlCtx, 8, 8, 752, 154, 22);
+        vrPrlCtx.fill();
+        vrPrlCtx.lineWidth = 6;
+        vrPrlCtx.strokeStyle = '#ef4444';
+        vrPrlCtx.stroke();
+        vrPrlCtx.fillStyle = '#fef08a';
+        vrPrlCtx.font = '900 32px Inter, sans-serif';
+        vrPrlCtx.textAlign = 'center';
+        vrPrlCtx.textBaseline = 'middle';
+        vrPrlCtx.fillText('⚠ RIESGO LABORAL · FUERA DE PASILLO SEGURO', 384, 58);
+        vrPrlCtx.fillStyle = '#ffffff';
+        vrPrlCtx.font = '700 24px Inter, sans-serif';
+        vrPrlCtx.fillText('Regresa al pasillo peatonal amarillo (zona de carga / atrapamiento)', 384, 118);
+
+        vrPrlWarningSprite = new THREE.Sprite(
+          new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(vrPrlCanvas), transparent: true, depthTest: false })
+        );
+        vrPrlWarningSprite.scale.set(0.92, 0.20, 1);
+        vrPrlWarningSprite.position.set(0, -0.34, -1.25);
+        vrPrlWarningSprite.visible = false;
+        vrPrlWarningSprite.renderOrder = 40;
+        camera.add(vrPrlWarningSprite);
 
         // =====================================================================
         // 11. AUDIO PROCEDIMENTAL DE ARCO SUMERGIDO (SILENCIADO POR DEFECTO)
@@ -3274,6 +3487,52 @@
           const beaconOn = state.running ? (0.25 + 0.75 * Math.abs(Math.sin(elapsedTotal * 4.5))) : 0.05;
           safetyBeaconMats.forEach((m) => { m.emissiveIntensity = beaconOn; });
 
+          // Animación de riesgo PRL: puente grúa 50 t desplazándose lentamente con carga suspendida
+          if (craneGroup && craneHazardRing) {
+            const craneZ = -10.5 + Math.sin(elapsedTotal * 0.22) * 5.8;
+            craneGroup.position.z = craneZ;
+            craneHazardRing.position.set(3.4, 0.022, craneZ);
+            if (craneHazardMat) {
+              craneHazardMat.opacity = 0.26 + 0.24 * Math.abs(Math.sin(elapsedTotal * 4.2));
+            }
+          }
+
+          // Sensor de concienciación PRL: detecta si el visitante abandona los pasillos y entra en zona de riesgo
+          const prlPos = renderer.xr.isPresenting ? playerRig.position : camera.position;
+          const distToCraneLoad = craneHazardRing
+            ? Math.hypot(prlPos.x - craneHazardRing.position.x, prlPos.z - craneHazardRing.position.z)
+            : 99;
+          const onSafeRamp = (Math.abs(prlPos.z) < 0.85 && prlPos.x >= -2.4 && prlPos.x <= 7.2);
+          const inViradorHazard = (
+            state.running &&
+            state.vrScaleMode === 'real' &&
+            !onSafeRamp &&
+            Math.abs(prlPos.x) < 4.9 &&
+            Math.abs(prlPos.z) < 3.4
+          );
+          const inCraneHazard = (distToCraneLoad < 2.35 && prlPos.y < 3.8);
+          const prlBanner = document.getElementById('prl-banner');
+          const prlAlertText = document.getElementById('prl-alert-text');
+
+          if (inCraneHazard || inViradorHazard) {
+            const msg = inCraneHazard
+              ? '⚠ RIESGO PRL: Has salido del pasillo seguro · ¡Nunca permanezcas bajo carga suspendida!'
+              : '⚠ RIESGO PRL: Perímetro de atrapamiento del virador en rotación · Regresa al pasillo amarillo';
+            if (renderer.xr.isPresenting) {
+              if (vrPrlWarningSprite) vrPrlWarningSprite.visible = true;
+              if (prlBanner) prlBanner.classList.add('hidden');
+            } else {
+              if (vrPrlWarningSprite) vrPrlWarningSprite.visible = false;
+              if (prlBanner && prlAlertText) {
+                prlAlertText.textContent = msg;
+                prlBanner.classList.remove('hidden');
+              }
+            }
+          } else {
+            if (vrPrlWarningSprite) vrPrlWarningSprite.visible = false;
+            if (prlBanner) prlBanner.classList.add('hidden');
+          }
+
           // Gestión de fichas informativas desplegables (con margen anti-parpadeo)
           let anyCardOpen = false;
           let dimVisible = false;
@@ -3300,7 +3559,7 @@
             pt.cardSprite.visible = showCard;
             pt.cardSprite.material.opacity = pt.openAmount;
             const sc = 0.78 + 0.22 * pt.openAmount;
-            pt.cardSprite.scale.set(2.55 * sc, 1.03 * sc, 1);
+            pt.cardSprite.scale.set(2.55 * sc, 1.17 * sc, 1);
 
             pt.markerSprite.material.map = (shouldOpen || isPointed) ? pt.texActive : pt.texDefault;
 
